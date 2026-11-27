@@ -21,6 +21,7 @@
             <div class="h-player">
                 <div id="histNow" class="h-now"></div>
                 <audio id="histAudio" controls></audio>
+                <label class="check-row"><input type="checkbox" id="histLoop"> 🔁 ループ再生</label>
             </div>
         </div>
         <div id="historyList"></div>
@@ -57,9 +58,21 @@
                     <button class="btn btn-secondary btn-sm" id="btnTranslate">🌐 英語に変換</button>
                     <span class="warn-text" id="jaWarn" style="display:none">日本語が含まれています。英語に変換すると意図が伝わりやすくなります</span>
                 </div>
+                <label class="check-row" style="margin-top:8px"><input type="checkbox" id="loopMode"> 🔁 ループ向けにする <span class="hint">(つなぎ目が自然になりやすいタグをキャプションに追加します)</span></label>
                 <details class="style-picker">
                     <summary>🎛 スタイル・楽器を選んで追加</summary>
                     <div class="hint">クリックで英語タグがキャプションに追加されます（もう一度クリックで外れます）。</div>
+                    <div class="actions" style="margin:8px 0">
+                        <button type="button" class="btn btn-primary btn-sm" id="btnStyleAssist">✨ AI に提案してもらう</button>
+                        <span class="hint" id="styleAssistNote">今のキャプションや「作りたい曲のイメージ」から、追加するとよいスタイル・楽器を提案します（下のチップにないものも含みます）</span>
+                    </div>
+                    <div class="preview-box" id="stylePreview" style="display:none">
+                        <div class="hint">提案（確認してから追加されます）</div>
+                        <div class="chips" id="styleSuggestChips"></div>
+                        <div class="preview-text" id="styleSuggestNote" style="font-weight:400"></div>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnStyleAdd">追加する</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnStyleDiscard">破棄</button>
+                    </div>
                     <div id="stylePicker"></div>
                 </details>
                 <div class="preview-box" id="translatePreview" style="display:none">
@@ -163,6 +176,20 @@
         }
 
         // キャプションに日本語が含まれる間は英語化を促す
+        // ---- ループ向け: キャプションにループ向けタグを追加/削除 (見える形で入るので手で直せる) ----
+        const LOOP_TAGS = ['seamless loop', 'steady rhythm', 'no intro', 'no fade out'];
+        const loopMode = $('loopMode');
+        on(loopMode, 'change', () => {
+            let tags = capTags();
+            if (loopMode.checked) {
+                LOOP_TAGS.forEach(t => { if (!tags.some(x => x.toLowerCase() === t)) tags.push(t); });
+            } else {
+                tags = tags.filter(x => !LOOP_TAGS.includes(x.toLowerCase()));
+            }
+            caption.value = tags.join(', ');
+            updateJaWarn();
+        });
+
         // ---- スタイル・楽器の選択 (キャプションのカンマ区切りタグを追加/削除) ----
         const stylePicker = $('stylePicker');
         const capTags = () => caption.value.split(',').map(t => t.trim()).filter(Boolean);
@@ -172,6 +199,8 @@
             </div></div>`).join('');
         function refreshChips() {
             const have = capTags().map(t => t.toLowerCase());
+            // キャプションにループ向けタグが全て入っていれば、ループ向けのチェックも入る (編集で読み込んだ曲にも追従)
+            loopMode.checked = LOOP_TAGS.every(t => have.includes(t));
             stylePicker.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', have.includes(c.dataset.tag.toLowerCase())));
         }
         on(stylePicker, 'click', '.chip', (e, el) => {
@@ -182,6 +211,46 @@
             caption.value = tags.join(', ');
             updateJaWarn();
         });
+
+        // ---- AI にスタイル・楽器を提案してもらう (プレビュー → 追加する) ----
+        const { btnStyleAssist, styleAssistNote, stylePreview, styleSuggestChips, styleSuggestNote, btnStyleAdd, btnStyleDiscard } =
+            refs('btnStyleAssist', 'styleAssistNote', 'stylePreview', 'styleSuggestChips', 'styleSuggestNote', 'btnStyleAdd', 'btnStyleDiscard');
+        let suggestedTags = [];
+        on(btnStyleAssist, 'click', async () => {
+            if (!caption.value.trim() && !idea.value.trim()) {
+                showToast('キャプションか、作りたい曲のイメージを入力してください', 'error');
+                return;
+            }
+            btnStyleAssist.disabled = true;
+            const noteBefore = styleAssistNote.textContent;
+            styleAssistNote.textContent = '⏳ AI が提案を作成中...';
+            try {
+                const r = await api.post('/api/styleTags', {
+                    caption: caption.value, idea: idea.value,
+                    instrumental: instrumental.checked || lyrics.value.trim() === ''
+                });
+                suggestedTags = r.tags;
+                styleSuggestChips.innerHTML = r.tags.map(t => html`<span class="chip active">${t}</span>`).join('');
+                styleSuggestNote.textContent = r.explanation || '';
+                show(stylePreview);
+            } catch (e) {
+                showToast('提案を作成できませんでした: ' + errorText(e), 'error');
+            } finally {
+                btnStyleAssist.disabled = false;
+                styleAssistNote.textContent = noteBefore;
+            }
+        });
+        on(btnStyleAdd, 'click', () => {
+            const tags = capTags();
+            suggestedTags.forEach(t => {
+                if (!tags.some(x => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+            });
+            caption.value = tags.join(', ');
+            hide(stylePreview);
+            updateJaWarn();
+            showToast('キャプションに追加しました', 'success');
+        });
+        on(btnStyleDiscard, 'click', () => hide(stylePreview));
 
         function updateJaWarn() {
             refreshChips();
@@ -264,13 +333,17 @@
                     <span>BPM ${s.bpm || '-'}</span><span>${s.keyscale || '-'}</span>
                     <span>seed ${s.seed}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
                 </div>
-                <audio controls autoplay src="/api/songFile?id=${s.id}"></audio>
+                <audio id="resultAudio" controls autoplay src="/api/songFile?id=${s.id}"></audio>
+                <label class="check-row"><input type="checkbox" id="resultLoop"> 🔁 ループ再生</label>
                 ${text ? raw(html`<details open><summary>歌詞</summary><pre class="lyrics">${text}</pre></details>`) : ''}
                 <div class="actions">
                     <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
                 </div>`;
             show(resultCard);
         }
+
+        // 結果のプレイヤーのループ再生 (結果カードは作り直されるので委任で受ける)
+        on(resultCard, 'change', '#resultLoop', (e, el) => { $('resultAudio').loop = el.checked; });
 
         on(btnGenerate, 'click', async () => {
             const data = form('form');
@@ -405,6 +478,7 @@
                 it.querySelector('.h-play').textContent = (isNow && !histAudio.paused) ? '⏸' : '▶';
             });
         }
+        on($('histLoop'), 'change', () => { histAudio.loop = $('histLoop').checked; });
         ['play', 'pause', 'ended'].forEach(ev => histAudio.addEventListener(ev, updatePlayState));
         on(historyList, 'click', '[data-action="play"]', (e, el) => {
             const id = Number(el.dataset.id);
