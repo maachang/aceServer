@@ -3,18 +3,33 @@
  * GET  /api/songs                    : 一覧 (query: keyword, limit(最大120), offset)
  * GET  /api/songs?id=123             : 単一取得 → { data }
  * POST /api/songs  { action: "updateMemo", id, memo } : メモ更新 → { data }
+ * POST /api/songs  { action: "updateTitle", id, title } : タイトル更新 → { data }
  */
 exports.handler = async function() {
     const songModel = $loadLib('songModel.js');
 
     try {
-        // POST: メモ更新
+        // POST: メモ・タイトル更新
         if ($request.method === 'POST') {
             const validate = $loadLib('validate.js');
             const memoSchema = $loadLib('validates/memo.js');
             let body = $request.body || {};
             if (typeof body === 'string') {
                 try { body = JSON.parse(body); } catch (e) { body = {}; }
+            }
+            if (body.action === 'updateTitle') {
+                const titleSchema = $loadLib('validates/title.js');
+                const tr = validate.check(body, titleSchema);
+                if (!tr.valid) {
+                    $response.status(400);
+                    return { success: false, error: tr.errors[0].message, errors: tr.errors };
+                }
+                const t = songModel.updateTitle(tr.data.id, tr.data.title.trim());
+                if (!t) {
+                    $response.status(404);
+                    return { success: false, error: '楽曲が見つかりません' };
+                }
+                return { success: true, data: t, message: 'タイトルを保存しました' };
             }
             if (body.action !== 'updateMemo') {
                 $response.status(400);

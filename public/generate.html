@@ -32,6 +32,10 @@
 
         <div class="card" id="form">
             <div class="form-group">
+                <label for="title">タイトル <span class="hint">(任意。一覧で曲を見分けるための名前)</span></label>
+                <input type="text" id="title" maxlength="100" placeholder="例: 夏の朝のポップス">
+            </div>
+            <div class="form-group">
                 <label for="caption">キャプション <span class="hint">(曲のスタイル・雰囲気の説明。英語推奨)</span></label>
                 <textarea id="caption" rows="3" placeholder="upbeat j-pop song, female vocal"></textarea>
                 <div class="actions" style="margin-top:6px">
@@ -183,6 +187,7 @@
         on(btnGenerate, 'click', async () => {
             const data = form('form');
             data.caption = (data.caption || '').trim();
+            data.title = (data.title || '').trim();
             if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
             data.duration = data.duration || 0;
             data.seed = data.seed === null ? -1 : data.seed;

@@ -14,7 +14,7 @@
     <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
     <div class="container wide">
         <div class="search">
-            <input type="text" id="keyword" placeholder="キャプション・歌詞・メモで検索">
+            <input type="text" id="keyword" placeholder="タイトル・キャプション・歌詞・メモで検索">
             <button class="btn btn-primary" id="btnSearch">検索</button>
         </div>
         <div id="grid" class="song-grid"></div>
@@ -41,6 +41,7 @@
             const lyrics = (s.generated_lyrics || s.lyrics || '').replace(/\[[^\]]*\]\s*/g, '').trim();
             return html`
             <div class="song-card" data-action="open" data-id="${s.id}">
+                ${s.title ? raw(html`<div class="card-title">${s.title}</div>`) : ''}
                 <div class="card-caption">${s.caption}</div>
                 ${s.memo ? raw(html`<div class="card-memo">📝 ${s.memo}</div>`) : ''}
                 ${lyrics ? raw(html`<div class="card-lyrics">${lyrics}</div>`) : ''}
@@ -78,16 +79,24 @@
         function modalHtml(s, parent) {
             const lyrics = s.generated_lyrics || s.lyrics || '';
             const parentLine = !s.parent_id ? '' : parent
-                ? html`<div class="detail-section"><h4>元の曲</h4><a href="#" data-action="open-parent" data-id="${parent.id}">#${parent.id} ${format.truncate(parent.caption, 60)}</a> から編集して作成</div>`
+                ? html`<div class="detail-section"><h4>元の曲</h4><a href="#" data-action="open-parent" data-id="${parent.id}">#${parent.id} ${parent.title || format.truncate(parent.caption, 60)}</a> から編集して作成</div>`
                 : html`<div class="detail-section"><h4>元の曲</h4><span class="hint">#${s.parent_id}（削除済み）から編集して作成</span></div>`;
             return html`
                 <button type="button" class="song-modal-close" data-action="close" title="閉じる (Esc)">✕</button>
-                <p class="song-title" style="font-size:16px;padding-right:28px">楽曲 #${s.id}</p>
+                <p class="song-title" style="font-size:16px;padding-right:28px">${s.title || ('楽曲 #' + s.id)}</p>
                 <div class="meta">
                     <span>${fmtDate(s.created_at)}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
                 </div>
                 <audio controls src="/api/songFile?id=${s.id}"></audio>
                 ${raw(parentLine)}
+
+                <div class="detail-section">
+                    <h4>🏷 タイトル <span class="hint" id="titleStatus"></span></h4>
+                    <div class="memo-row">
+                        <input type="text" id="titleInput" maxlength="100" placeholder="曲のタイトル (任意)" value="${s.title || ''}">
+                        <button class="btn btn-secondary btn-sm" data-action="save-title" data-id="${s.id}">保存</button>
+                    </div>
+                </div>
 
                 <div class="detail-section">
                     <h4>📝 メモ <span class="hint" id="memoStatus"></span></h4>
@@ -169,6 +178,22 @@
                 load();   // 一覧のカードにも反映
             } catch (err) {
                 showToast('メモの保存に失敗しました: ' + err.message, 'error');
+            } finally {
+                el.disabled = false;
+            }
+        });
+
+        // タイトル保存
+        on(songModalBox, 'click', '[data-action="save-title"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            el.disabled = true;
+            try {
+                const r = await api.post('/api/songs', { action: 'updateTitle', id, title: $('titleInput').value });
+                songsById[id] = r.data;
+                $('titleStatus').textContent = '✔ 保存しました';
+                load();
+            } catch (err) {
+                showToast('タイトルの保存に失敗しました: ' + err.message, 'error');
             } finally {
                 el.disabled = false;
             }

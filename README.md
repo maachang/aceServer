@@ -18,6 +18,7 @@
 - **LLM 設定** (`/models.html`): アシスト・翻訳に使う LLM を、ローカル（Transformers.js / ONNX）・外部 OpenAI 互換サーバー（llama.cpp / Ollama / LM Studio 等）・OpenAI から選択・切替します。
 - **楽曲一覧** (`/menu.html`): 履歴をカードのグリッドで一覧表示します（キャプション・メモ・歌詞の冒頭・BPM・調・作成日時）。キャプション・歌詞・メモで検索でき、1 ページ 24 件のページ送りです。
   - カードをクリックすると**詳細ダイアログ**が開き、再生、メモの編集、キャプション（入力・ace-server が補完した内容）、歌詞、パラメータ、元の曲へのリンクを確認できます。Esc・背景クリック・✕ で閉じます。
+  - **🏷 タイトル**: 生成時に任意でタイトル（最大 100 文字）を付けられ、詳細ダイアログからも後から変更できます。一覧のカードと検索に反映されます。
   - **📝 メモ**: 履歴ごとに自由にメモを書けます（最大 1000 文字）。一覧のカードにも表示され、検索対象です。
   - **✏️ 編集して作り直す**: 生成画面にその曲の内容（キャプション・歌詞・長さ・歌唱言語）を読み込みます。シードはランダムに戻ります。生成すると**新しい曲として保存され、元の曲は残ります**（`parent_id` で元の曲を辿れます）。
   - **🗑 削除**: 不要な曲を削除します（DB レコードと音声ファイル。元に戻せません）。元の曲を削除しても、編集で作った曲は残り、「元の曲 #N（削除済み）」と表示されます。
@@ -139,6 +140,7 @@ maachang --prod       # 本番モード
 | `GET /api/songs?keyword=&limit=&offset=` | 一覧。`limit` は最大 120。メモも検索対象 |
 | `GET /api/songs?id=N` | 単一取得 → `{ data }` |
 | `POST /api/songs` (`{ action: "updateMemo", id, memo }`) | メモ更新 → `{ data }` |
+| `POST /api/songs` (`{ action: "updateTitle", id, title }`) | タイトル更新 → `{ data }` |
 | `GET /api/songFile?id=N` | 音声再生。`&download=1` でダウンロード。`Range` ヘッダに対応 |
 | `POST /api/delete` (`{ id }`) | 削除 |
 | `POST /api/assist` (`{ idea }`) | 日本語のイメージから `{ caption(英語), lyrics, duration, vocal_language, explanation }` を提案。生成はしない |

@@ -98,6 +98,7 @@ async function runTask(task, conf, params, aceClient, songModel) {
             audio_format: format,
             server_url: conf.baseUrl,
             generation_time_ms: generationMs,
+            title: params.title || '',
             parent_id: params.parent_id || null
         });
 

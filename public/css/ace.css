@@ -41,3 +41,5 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .memo-row { display: flex; gap: 8px; align-items: flex-start; }
 .memo-row textarea { flex: 1; min-height: 60px; }
 .edit-banner { background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-bottom: 14px; }
+.song-card .card-title { font-size: 15px; font-weight: 700; word-break: break-word; }
+.memo-row input[type=text] { flex: 1; }

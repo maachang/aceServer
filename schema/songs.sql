@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS songs (
     server_url TEXT DEFAULT '',
     generation_time_ms INTEGER DEFAULT 0,
     parent_id INTEGER DEFAULT NULL,      -- 「編集して作り直す」の元になった曲の ID (元の曲は残る。削除済みの場合は参照だけが残る)
+    title TEXT DEFAULT '',               -- 曲のタイトル (任意。一覧・詳細に表示・検索対象)
     memo TEXT DEFAULT '',                -- 履歴ごとの自由メモ (一覧に表示・検索対象)
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL

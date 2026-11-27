@@ -32,6 +32,14 @@ module.exports = {
         maxLen: 10,
         default: ''
     },
+    // 曲のタイトル (任意)
+    title: {
+        type: 'string',
+        required: false,
+        maxLen: 100,
+        default: '',
+        messages: { maxLen: 'タイトルが長すぎます (最大 100 文字)' }
+    },
     // -1: ランダム
     seed: {
         type: 'int',
