@@ -121,7 +121,6 @@
                 <button class="btn btn-danger btn-sm" id="btnCancel">⏹ キャンセル</button>
             </div>
         </div>
-        <div class="card" id="resultCard" style="display:none"></div>
     </main>
     </div>
 
@@ -148,10 +147,10 @@
         const {
             idea, assistNote, btnAssist, lyrics, instrumental, duration, vocal_language,
             btnMerged, mergedBox, mergedText,
-            btnGenerate, btnCancel, genOverlay, genTimer, genStage, resultCard, editBanner
+            btnGenerate, btnCancel, genOverlay, genTimer, genStage, editBanner
         } = refs('idea', 'assistNote', 'btnAssist', 'lyrics', 'instrumental', 'duration', 'vocal_language',
             'btnMerged', 'mergedBox', 'mergedText',
-            'btnGenerate', 'btnCancel', 'genOverlay', 'genTimer', 'genStage', 'resultCard', 'editBanner');
+            'btnGenerate', 'btnCancel', 'genOverlay', 'genTimer', 'genStage', 'editBanner');
         const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
         // 歌詞の有無: 歌詞を入力するとチェックが外れて歌詞あり、空欄 or チェックありは歌詞なし([Instrumental])
         function setLyrics(text) {
@@ -173,8 +172,6 @@
         // ---- ループ向け・スタイル/楽器のチップ: キャプション欄は書き換えず、選択の状態だけを持つ ----
         //   生成するときに「キャプション欄の文字 + 選んだチップのタグ + ループ向けタグ」を結合して使う (buildCaption)
         const LOOP_TAGS = ['seamless loop', 'steady rhythm', 'no intro', 'no fade out'];
-        // 歌詞なし (インストゥルメンタル) のとき、BGM 向けにするために、生成時にキャプションへ足すタグ
-        const BGM_TAGS = ['instrumental', 'background music', 'no vocals', 'continuous and consistent energy throughout'];
         const BGM_DURATION = 120;   // 歌詞なしで、長さが「自動」のときの秒数
         const isInstrumental = () => instrumental.checked || (lyrics.value || '').trim() === '';
         const loopMode = $('loopMode');
@@ -230,8 +227,9 @@
             const lower = baseTokens().map(t => t.toLowerCase());
             const add = (t) => { if (!lower.includes(t.toLowerCase())) { parts.push(t); lower.push(t.toLowerCase()); } };
             selectedTags.forEach(add);
-            if (loopMode.checked) LOOP_TAGS.forEach(add);
-            if (isInstrumental()) BGM_TAGS.forEach(add);   // 歌詞なし = BGM
+            // ループ向けのチェックがあるか、歌詞なし (= BGM) のとき、ループ向けのタグを足す
+            //   (実験で、ループ向けのタグが音量を一定にして、途中の音の途切れを減らした。BGM 向けの別のタグは効果がなかった)
+            if (loopMode.checked || isInstrumental()) LOOP_TAGS.forEach(add);
             return parts.join(', ');
         }
         on(loopMode, 'change', () => hide(mergedBox));
@@ -386,26 +384,6 @@
             }
         }
 
-        function showResult(s) {
-            const text = s.generated_lyrics || s.lyrics || '';
-            resultCard.innerHTML = html`
-                <p class="song-title">✅ 生成完了</p>
-                <div class="meta">
-                    <span>BPM ${s.bpm || '-'}</span><span>${s.keyscale || '-'}</span>
-                    <span>seed ${s.seed}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
-                </div>
-                <audio id="resultAudio" controls autoplay src="/api/songFile?id=${s.id}"></audio>
-                <label class="check-row"><input type="checkbox" id="resultLoop"> 🔁 ループ再生</label>
-                ${text ? raw(html`<details open><summary>歌詞</summary><pre class="lyrics">${text}</pre></details>`) : ''}
-                <div class="actions">
-                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
-                </div>`;
-            show(resultCard);
-        }
-
-        // 結果のプレイヤーのループ再生 (結果カードは作り直されるので委任で受ける)
-        on(resultCard, 'change', '#resultLoop', (e, el) => { $('resultAudio').loop = el.checked; });
-
         // 生成ボタンを押したとき、まだ行っていない AI の処理を自動で行う (行った処理は繰り返さない)
         let genAborted = false;
         async function prepareAi() {
@@ -439,7 +417,6 @@
         on(btnGenerate, 'click', async () => {
             genAborted = false;
             currentTaskId = '';
-            hide(resultCard);
             setRunning(true);   // 生成中ダイアログ (AI の処理中も表示する)
             try {
                 await prepareAi();
@@ -492,13 +469,12 @@
                 }
                 currentTaskId = '';
                 setRunning(false);
-                showResult(st.data);
                 // 生成した曲は、開いている音楽の履歴に加わる (新規作成なら新しい音楽になる)。続けて生成すると同じ音楽の履歴に追加される
                 musicId = st.data.id;
                 parentId = st.data.id;
                 setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
                 markClean();
-                loadHistory().then(() => selectSong(st.data.id));   // 生成した曲を上のプレイヤーに入れる
+                loadHistory().then(() => selectSong(st.data.id, true));   // 生成した曲を上のプレイヤーに入れて、自動で再生する
                 showToast('楽曲を生成しました', 'success');
                 return true;
             }, {
@@ -621,10 +597,10 @@
         }
         function markClean() { cleanSnap = snapshot(); }
         const isDirty = () => snapshot() !== cleanSnap;
-        function selectSong(id) {
+        function selectSong(id, autoPlay = false) {
             const s = songsById[id];
             if (!s) return;
-            const wasPlaying = !histAudio.paused;
+            const wasPlaying = autoPlay || !histAudio.paused;
             playingId = id;
             histNow.textContent = '♪ ' + (s.title || s.idea || s.caption);
             histAudio.src = '/api/songFile?id=' + id;
@@ -664,7 +640,6 @@
             form.fill('form', { title: '', vocal_language: '', duration: 0, seed: -1 });
             setLyrics('');
             hide(editBanner);
-            hide(resultCard);
             markClean();
         });
 
@@ -720,7 +695,6 @@
                 $('title').value = (rootSongId() && songsById[rootSongId()].title) || '';   // この音楽の今のタイトル
                 setLyrics(s.generated_lyrics || s.lyrics || '');
                 setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.idea || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
-                hide(resultCard);
                 markClean();
             }
         }
