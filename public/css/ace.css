@@ -51,7 +51,7 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .gen-overlay-card p { margin: 0 0 8px; font-size: 13px; color: #6b7280; }
 .gen-timer { font-size: 24px; font-weight: 700; color: #2563eb; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
 .check-row { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 0 0 6px; cursor: pointer; }
-.song-card .card-actions { display: flex; gap: 8px; margin-top: 4px; }
+.song-card .card-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; }
 .confirm-card { max-width: 420px; width: 90%; padding: 20px 22px; }
 .confirm-card h4 { margin: 0 0 8px; font-size: 16px; }
 .confirm-card p { margin: 0 0 8px; font-size: 13px; word-break: break-word; }
