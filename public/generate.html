@@ -189,7 +189,7 @@
         const chipByLower = new Map(window.STYLE_TAG_GROUPS.flatMap(g => g.items.map(i => [i[1].toLowerCase(), i[1]])));
         stylePicker.innerHTML = window.STYLE_TAG_GROUPS.map(g => html`
             <div class="style-group"><div class="style-group-name">${g.name}</div><div class="chips">
-                ${raw(g.items.map(([label, tag]) => html`<button type="button" class="chip" data-tag="${tag}" title="${tag}">${label}</button>`).join(''))}
+                ${raw(g.items.map(([label, tag, desc]) => html`<button type="button" class="chip" data-tag="${tag}" title="${desc} (キャプションに入る言葉: ${tag})">${label}</button>`).join(''))}
             </div></div>`).join('');
         const hasSelected = (tag) => selectedTags.some(t => t.toLowerCase() === tag.toLowerCase());
         function refreshChips() {
@@ -475,7 +475,7 @@
                 setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
                 markClean();
                 loadHistory().then(() => selectSong(st.data.id, true));   // 生成した曲を上のプレイヤーに入れて、自動で再生する
-                showToast('楽曲を生成しました', 'success');
+                showToast('楽曲を生成しました' + (st.trim ? `（最初と最後の無音を切りました: ${st.trim.before_sec}秒 → ${st.trim.after_sec}秒）` : ''), 'success');
                 return true;
             }, {
                 interval: 1000,

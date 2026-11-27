@@ -8,6 +8,9 @@
   // ジョブ状態のポーリング間隔 (ミリ秒)
   "pollIntervalMs": 1000,
 
+  // 生成した音声の、最初と最後の無音の自動カット (ffmpeg が必要。無い・失敗したときは元の音声のまま)
+  "trimSilence": { "enabled": true, "thresholdDb": -35, "minKeepSec": 5, "maxCutRatio": 0.25 },
+
   // 生成パラメータ (turbo プリセット固定。GET /props の presets.turbo に相当)
   "defaults": {
     "inference_steps": 8,

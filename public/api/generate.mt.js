@@ -25,7 +25,7 @@ setInterval(() => {
 /**
  * 生成本体 (バックグラウンド実行)
  */
-async function runTask(task, conf, params, aceClient, songModel) {
+async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
     const ac = task.abortController;
     // 生成全体のタイムアウト (/lm と /synth の合計)。超えたら中断し、ace-server のジョブも中断する
     const timeoutMs = conf.timeoutMs !== undefined ? conf.timeoutMs : 600000;
@@ -86,6 +86,9 @@ async function runTask(task, conf, params, aceClient, songModel) {
         // ---- 3) 保存 ----
         task.stage = 'save';
         const format = (synthReq.output_format || 'mp3').startsWith('wav') ? 'wav' : 'mp3';
+        // 最初と最後の無音を切り取る (ace-server は静かな導入部や、終わりの無音を作ることがあるため。失敗したら元の音声のまま)
+        const tr = await audioTrim.trimSilence(audio, format, conf.trimSilence);
+        audio = tr.buf;
         const audioPath = songModel.saveAudioFile(audio, format);
         const generationMs = Date.now() - task.startTime;
         const id = songModel.create({
@@ -114,6 +117,7 @@ async function runTask(task, conf, params, aceClient, songModel) {
         if (task.status === 'running') {
             task.status = 'completed';
             task.result = { data: songModel.getById(id) };
+            if (tr.trimmed) task.result.trim = { before_sec: Math.round(tr.beforeSec * 10) / 10, after_sec: Math.round(tr.afterSec * 10) / 10 };
         }
     } catch (e) {
         if (task.status === 'running') {
@@ -135,6 +139,7 @@ exports.handler = async function() {
     const songSchema = $loadLib('validates/song.js');
     const aceClient = $loadLib('aceClient.js');
     const songModel = $loadLib('songModel.js');
+    const audioTrim = $loadLib('audioTrim.js');
     const conf = $loadConf('aceServer');
 
     const method = $request.method;
@@ -218,7 +223,7 @@ exports.handler = async function() {
     global.__aceTasks.set(id, task);
 
     // 待たずにバックグラウンド実行 (ブラウザは taskId でポーリング)
-    runTask(task, conf, params, aceClient, songModel);
+    runTask(task, conf, params, aceClient, songModel, audioTrim);
 
     return { success: true, taskId: id, status: 'running' };
 };
