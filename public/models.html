@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM アシスト・翻訳設定 - aceServer</title>
+    <link rel="stylesheet" href="/css/common.css">
+    <script src="/jhtml.browser.js"></script>
+    <script src="/js/header.js"></script>
+    <script src="/js/toast.js"></script>
+    <style>
+        .container { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
+
+        /* プロバイダー状態バナー */
+        .provider-banner {
+            background: #ffffff;
+            border-radius: 8px;
+            border: 1px solid #bfdbfe;
+            background: linear-gradient(to right, #eff6ff, #ffffff);
+            padding: 16px 20px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .provider-banner-info { display: flex; align-items: center; gap: 12px; }
+        .provider-status-badge {
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: #10b981;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* タブナビゲーション */
+        .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 2px solid #e5e7eb; padding-bottom: 0; }
+        .tab-btn {
+            padding: 12px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #4b5563;
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: -2px;
+            transition: all 0.15s ease;
+        }
+        .tab-btn:hover { color: #1f2937; background: #e5e7eb; border-radius: 6px 6px 0 0; }
+        .tab-btn.active {
+            color: #2563eb;
+            border-bottom-color: #2563eb;
+            background: #ffffff;
+            border-radius: 6px 6px 0 0;
+            box-shadow: 0 -2px 5px rgba(0,0,0,0.02);
+        }
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+
+        .card { background: #ffffff; border-radius: 8px; border: 1px solid #e5e7eb; padding: 24px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+        .card-title { font-size: 16px; font-weight: bold; color: #1f2937; margin: 0; display: flex; align-items: center; gap: 8px; }
+
+        .model-list { display: flex; flex-direction: column; gap: 12px; }
+        .model-item { display: flex; align-items: center; justify-content: space-between; padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fafafa; }
+        .model-item.active { border-color: #93c5fd; background: #eff6ff; }
+        .model-info { flex: 1; margin-right: 16px; }
+        .model-name { font-size: 15px; font-weight: 600; color: #1f2937; }
+        .model-id { font-size: 12px; color: #6b7280; font-family: monospace; margin-top: 2px; }
+        .model-desc { font-size: 13px; color: #4b5563; margin-top: 4px; }
+        .model-badges { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+        .badge { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; background: #e5e7eb; color: #4b5563; }
+        .badge-active { background: #dbeafe; color: #1d4ed8; }
+        .badge-resident { background: #dcfce7; color: #15803d; font-weight: 600; }
+        .badge-cached { background: #f3e8ff; color: #6b21a8; }
+        .badge-orphan { background: #ffedd5; color: #c2410c; }
+        .model-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+        input[type="text"], input[type="password"], select, textarea { width: 100%; padding: 9px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; outline: none; font-family: inherit; }
+        input:focus, select:focus, textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,0.2); }
+        .alert-box { padding: 12px 16px; border-radius: 6px; font-size: 13px; margin-bottom: 16px; display: none; }
+        .alert-success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+        .alert-error { background: #fee2e2; border: 1px solid #fecaca; color: #b91c1c; }
+        .test-result-box { margin-top: 16px; padding: 12px 16px; border-radius: 6px; font-size: 13px; display: none; line-height: 1.5; }
+
+        .input-with-btn {
+            display: flex;
+            gap: 8px;
+        }
+
+        /* オーバーレイ */
+        #loadingOverlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(3px); z-index: 9999; display: none; align-items: center; justify-content: center; flex-direction: column; color: #ffffff; user-select: none; }
+        .overlay-card { background: #ffffff; color: #1f2937; padding: 28px 36px; border-radius: 12px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.25); text-align: center; max-width: 480px; width: 90%; }
+        .spinner { width: 44px; height: 44px; border: 4px solid #e5e7eb; border-left-color: #2563eb; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .progress-bar-container { width: 100%; height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin: 14px 0 8px 0; }
+        .progress-bar-fill { height: 100%; background: #2563eb; width: 0%; transition: width 0.2s ease; }
+        .progress-meta { display: flex; justify-content: space-between; width: 100%; font-size: 12px; color: #6b7280; }
+    </style>
+</head>
+<body>
+
+<div id="loadingOverlay">
+    <div class="overlay-card">
+        <div class="spinner"></div>
+        <h4 id="overlayTitle" style="margin: 0 0 6px 0; font-size: 17px; font-weight: 600;">モデルをロード中...</h4>
+        <div id="overlayFile" style="font-size: 12px; color: #6b7280; font-family: monospace; margin-bottom: 4px; word-break: break-all;"></div>
+        <div class="progress-bar-container"><div id="progressBarFill" class="progress-bar-fill"></div></div>
+        <div class="progress-meta"><span id="progressPercent">0%</span><span id="progressMessage">準備中...</span></div>
+    </div>
+</div>
+
+<div id="deleteModal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.6); z-index: 9998; display: none; align-items: center; justify-content: center; padding: 20px;">
+    <div id="deleteModalContainer" style="background: #ffffff; border-radius: 12px; padding: 24px; max-width: 460px; width: 100%; text-align: center;"></div>
+</div>
+
+<header data-current-page="models" data-sub-title="🤖 LLM アシスト・翻訳設定"></header>
+
+<div class="container">
+    <div id="statusAlert" class="alert-box"></div>
+
+    <!-- 現在有効なLLM設定バナー -->
+    <div class="provider-banner">
+        <div class="provider-banner-info">
+            <div class="provider-status-badge">● 有効中</div>
+            <div>
+                <strong id="activeProviderTitle" style="font-size: 15px; color: #1e3a8a;">ローカルLLM (Transformers.js)</strong>
+                <div id="activeProviderDetail" style="font-size: 12px; color: #4b5563; margin-top: 2px;">Qwen 2.5 1.5B Instruct</div>
+            </div>
+        </div>
+        <div>
+            <button id="globalRefreshBtn" class="btn btn-secondary btn-sm">🔄 更新</button>
+        </div>
+    </div>
+
+    <!-- タブ切り替え -->
+    <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="tab-local">🤖 ローカルLLM (ONNX)</button>
+        <button type="button" class="tab-btn" data-tab="tab-external">🌐 外部LLMサーバー (llama.cpp / Ollama / ルーター)</button>
+        <button type="button" class="tab-btn" data-tab="tab-openai">⚡ OpenAI (ChatGPT API)</button>
+    </div>
+
+    <!-- ==================== タブ 1: ローカルLLM ==================== -->
+    <div id="tab-local" class="tab-pane active">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">🤖 ローカル ONNX モデル一覧</h3>
+                <div id="localActivateHeader" style="display: none;">
+                    <button id="activateLocalBtn" class="btn btn-success btn-sm">⚡ ローカルLLMを有効化</button>
+                </div>
+            </div>
+
+            <p style="font-size: 13px; color: #4b5563; margin-top: 0; margin-bottom: 10px; line-height: 1.6;">
+                日本語キャプションの<strong>英語化</strong>に加え、<strong>歌詞・キャプション・長さ・歌唱言語の提案（AIアシスト）</strong>や生成結果の見直しを行うローカルLLM（Transformers.js / ONNX）を選択・常駐化します。
+            </p>
+
+            <div id="modelList" class="model-list"></div>
+        </div>
+
+        <div id="orphanCacheCard" class="card" style="display: none; border-color: #fed7aa; background: #fffaf5;">
+            <div class="card-header">
+                <h3 class="card-title" style="color: #9a3412;">📦 未登録のダウンロード済みキャッシュ (ディスク容量解放)</h3>
+            </div>
+            <p style="font-size: 13px; color: #7c2d12; margin-top: 0; margin-bottom: 14px; line-height: 1.5;">
+                設定一覧には登録されていませんが、ディスク上にダウンロード済みファイル（キャッシュ）が残っているモデルです。<br>
+                不要な場合はキャッシュを削除してディスク容量を解放するか、一覧に再登録できます。
+            </p>
+            <div id="orphanCacheList" class="model-list"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">➕ 新規 HuggingFace ONNX モデルの追加</h3>
+            </div>
+
+            <form id="addModelForm">
+                <div class="form-group">
+                    <label for="modelId">HuggingFace Model ID <span style="color: red;">*</span></label>
+                    <input type="text" id="modelId" placeholder="例: onnx-community/Qwen2.5-1.5B-Instruct" required />
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">
+                        ※ Hugging Face 上の Transformers.js 互換 ONNX リポジトリを指定してください。
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="modelName">モデル表示名</label>
+                    <input type="text" id="modelName" placeholder="例: Qwen 2.5 1.5B Instruct" />
+                </div>
+
+                <div class="form-group">
+                    <label for="modelDescription">説明・メモ</label>
+                    <input type="text" id="modelDescription" placeholder="例: 翻訳と歌詞生成に強いモデル" />
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div class="form-group">
+                        <label for="modelDtype">量子化精度 (dtype)</label>
+                        <select id="modelDtype">
+                            <option value="q4" selected>q4 (推奨・超軽量量子化)</option>
+                            <option value="q8">q8 (高精度量子化)</option>
+                            <option value="fp16">fp16 (半精度浮動小数点)</option>
+                            <option value="fp32">fp32 (全精度)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="modelTask">タスク</label>
+                        <select id="modelTask">
+                            <option value="text-generation" selected>text-generation (テキスト生成)</option>
+                            <option value="translation">translation (翻訳パイプライン)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="margin-top: 16px;">
+                    <button type="submit" id="addSubmitBtn" class="btn btn-primary">➕ モデルを一覧に登録</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== タブ 2: 外部LLMサーバー ==================== -->
+    <div id="tab-external" class="tab-pane">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">🌐 外部 LLM サーバー / ルーター接続設定 (OpenAI 互換 API)</h3>
+            </div>
+
+            <p style="font-size: 13px; color: #4b5563; margin-top: 0; margin-bottom: 16px; line-height: 1.6;">
+                <strong>llama.cpp server</strong>、<strong>Ollama</strong>、<strong>LM Studio</strong>、<strong>LiteLLM / OpenWebUI ルーター</strong>、<strong>vLLM</strong> などの OpenAI 互換エンドポイントに接続します。<br>
+                ルーターモードや複数モデルを配信しているサーバーの場合は、<strong>「🔄 モデル一覧を取得」</strong>ボタンでサーバーから利用可能なモデル一覧を取得して選択できます。
+            </p>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; margin-bottom: 20px; font-size: 12px; color: #475569; line-height: 1.6;">
+                💡 <strong>主なエンドポイント例:</strong><br>
+                ・<strong>llama.cpp server:</strong> <code>http://localhost:8080/v1</code><br>
+                ・<strong>Ollama:</strong> <code>http://localhost:11434/v1</code><br>
+                ・<strong>LM Studio:</strong> <code>http://localhost:1234/v1</code><br>
+                ・<strong>LiteLLM / 各種ルーター:</strong> <code>http://localhost:4000/v1</code>
+            </div>
+
+            <form id="externalForm">
+                <div class="form-group">
+                    <label for="extEndpoint">エンドポイント URL <span style="color: red;">*</span></label>
+                    <input type="text" id="extEndpoint" placeholder="http://localhost:8080/v1" required />
+                </div>
+
+                <div class="form-group">
+                    <label for="extModel">モデル選択 (Model Name) <span style="color: red;">*</span></label>
+                    <div class="input-with-btn">
+                        <select id="extModelSelect" style="display: none; flex: 1;">
+                            <option value="">-- 取得済みモデル一覧から選択 --</option>
+                        </select>
+                        <input type="text" id="extModel" placeholder="例: default または qwen2.5:7b" style="flex: 1;" />
+                        <button type="button" id="extFetchModelsBtn" class="btn btn-secondary">🔄 モデル一覧を取得</button>
+                    </div>
+                    <div id="extFetchNote" style="font-size: 12px; color: #6b7280; margin-top: 4px;">
+                        ※ llama.cpp 単体などモデル一覧取得に対応していないサーバーの場合は手動で <code>default</code> 等を入力してください。
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="extApiKey">API キー / トークン (通常は空欄でOK / 認証が必要なルーターのみ)</label>
+                    <input type="password" id="extApiKey" placeholder="不要な場合は空欄のままで構いません" />
+                </div>
+
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px;">
+                    <button type="button" id="extTestBtn" class="btn btn-secondary">🔍 接続テスト</button>
+                    <button type="button" id="extSaveAndEnableBtn" class="btn btn-success">💾 設定保存 & 外部サーバーを有効化</button>
+                    <button type="button" id="extSaveOnlyBtn" class="btn btn-secondary">💾 設定のみ保存</button>
+                </div>
+
+                <div id="extTestResult" class="test-result-box"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== タブ 3: OpenAI API ==================== -->
+    <div id="tab-openai" class="tab-pane">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">⚡ OpenAI (ChatGPT API) 接続設定</h3>
+            </div>
+
+            <p style="font-size: 13px; color: #4b5563; margin-top: 0; margin-bottom: 16px; line-height: 1.6;">
+                OpenAI の公式 API を使用して、高精度なキャプション英訳・歌詞生成・設定提案を行います。<br>
+                APIキーを入力後に<strong>「🔄 モデル一覧を取得」</strong>を押すと、アカウントで利用可能な全モデル一覧を取得して選択できます。
+            </p>
+
+            <form id="openaiForm">
+                <div class="form-group">
+                    <label for="oaiApiKey">OpenAI API Key <span style="color: red;">*</span></label>
+                    <input type="password" id="oaiApiKey" placeholder="sk-proj-..." required />
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">
+                        ※ APIキーは <code>conf/localLlm.json</code> に安全に保存され、サーバー間通信でのみ使用されます。
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="oaiModelSelect">使用モデル <span style="color: red;">*</span></label>
+                    <div class="input-with-btn">
+                        <select id="oaiModelSelect" style="flex: 1;">
+                            <option value="gpt-4o-mini" selected>gpt-4o-mini (推奨・超高速・安価)</option>
+                            <option value="gpt-4o">gpt-4o (最高峰の表現力・高品質)</option>
+                            <option value="gpt-3.5-turbo">gpt-3.5-turbo (旧世代標準)</option>
+                            <option value="custom">その他 (カスタムモデル指定)</option>
+                        </select>
+                        <button type="button" id="oaiFetchModelsBtn" class="btn btn-secondary">🔄 モデル一覧を取得</button>
+                    </div>
+                    <input type="text" id="oaiCustomModel" placeholder="例: gpt-4o-2024-08-06" style="display: none; margin-top: 8px;" />
+                </div>
+
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px;">
+                    <button type="button" id="oaiTestBtn" class="btn btn-secondary">🔍 接続テスト</button>
+                    <button type="button" id="oaiSaveAndEnableBtn" class="btn btn-success">💾 設定保存 & OpenAI を有効化</button>
+                    <button type="button" id="oaiSaveOnlyBtn" class="btn btn-secondary">💾 設定のみ保存</button>
+                </div>
+
+                <div id="oaiTestResult" class="test-result-box"></div>
+            </form>
+        </div>
+</div>
+
+<!-- JHTML モデルアイテムテンプレート -->
+<script type="text/jhtml" id="tpl-model-item">
+    <div class="model-item <%= isActive ? 'active' : '' %>">
+        <div class="model-info">
+            <div class="model-name">${name || id}</div>
+            <div class="model-id">${id}</div>
+            <% if (description) { %>
+                <div class="model-desc">${description}</div>
+            <% } %>
+            <div class="model-badges">
+                <% if (isLoaded && currentProvider === 'local') { %>
+                    <span class="badge badge-resident">⚡ メモリ常駐中</span>
+                <% } else if (isConfigured && currentProvider === 'local') { %>
+                    <span class="badge badge-active">✔ 設定選択中</span>
+                <% } %>
+                <% if (isCached) { %>
+                    <span class="badge badge-cached">💾 ダウンロード済 (${cacheSize || ''})</span>
+                <% } else { %>
+                    <span class="badge">☁️ 未ダウンロード</span>
+                <% } %>
+                <% if (dtype) { %>
+                    <span class="badge">${dtype}</span>
+                <% } %>
+            </div>
+        </div>
+        <div class="model-actions">
+            <% if (currentProvider === 'local' && isLoaded) { %>
+                <button disabled class="btn btn-secondary btn-sm" style="font-weight: 600; color: #059669; cursor: default;">✅ 選択・常駐中</button>
+            <% } else if (currentProvider === 'local' && isConfigured) { %>
+                <button disabled class="btn btn-secondary btn-sm" style="font-weight: 600; color: #2563eb; cursor: default;">✔ 選択中</button>
+            <% } else { %>
+                <button type="button" data-action="switch" data-model-id="${id}" class="btn btn-primary btn-sm"><%= isCached ? '🔄 このモデルを選択' : '⬇️ ダウンロードして選択' %></button>
+            <% } %>
+            <% if (isCached && !isLoaded && !(currentProvider === 'local' && isConfigured)) { %>
+                <button type="button" data-action="delete-cache" data-model-id="${id}" data-cache-size="${cacheSize || ''}" class="btn btn-warning btn-sm" title="キャッシュ削除">💾 キャッシュ削除</button>
+            <% } %>
+            <% if (totalCount > 1 && !isLoaded && !(currentProvider === 'local' && isConfigured)) { %>
+                <button type="button" data-action="delete-item" data-model-id="${id}" data-cached="<%= isCached ? 'true' : 'false' %>" data-cache-size="${cacheSize || ''}" class="btn btn-outline-danger btn-sm" title="一覧から削除">🗑️ 項目削除</button>
+            <% } %>
+        </div>
+    </div>
+</script>
+
+<!-- JHTML 孤立キャッシュアイテムテンプレート -->
+<script type="text/jhtml" id="tpl-orphan-item">
+    <div class="model-item" style="background: #ffffff;" data-model-id="${id}">
+        <div class="model-info">
+            <div class="model-name" style="color: #9a3412;">📦 ${id}</div>
+            <div class="model-id">${id}</div>
+            <div class="model-badges"><span class="badge badge-orphan">💾 キャッシュ容量: ${sizeFormatted}</span></div>
+        </div>
+        <div class="model-actions">
+            <button type="button" data-action="restore-orphan" data-model-id="${id}" class="btn btn-secondary btn-sm">➕ 一覧に再追加</button>
+            <button type="button" data-action="delete-orphan" data-model-id="${id}" data-cache-size="${sizeFormatted}" class="btn btn-danger btn-sm">🗑️ キャッシュ完全消去</button>
+        </div>
+    </div>
+</script>
+
+<!-- JHTML 削除確認モーダルテンプレート -->
+<script type="text/jhtml" id="tpl-delete-modal">
+    <h3 style="margin: 0 0 8px 0; font-size: 18px;">${title}</h3>
+    <p style="font-size: 14px; color: #4b5563; margin-bottom: 16px; line-height: 1.5;"><%- desc %></p>
+    <% if (showCacheOption) { %>
+        <div style="margin-bottom: 20px; text-align: left; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 10px 12px;">
+            <label style="display: flex; align-items: center; cursor: pointer; font-size: 13px; font-weight: 500; color: #991b1b; margin: 0;">
+                <input type="checkbox" id="deleteWithCacheCheck" checked style="margin-right: 8px; width: 16px; height: 16px; accent-color: #dc2626;">
+                <span>💾 <strong>ダウンロード済みキャッシュ (${cacheSizeFormatted}) も削除して容量を解放する</strong></span>
+            </label>
+        </div>
+    <% } %>
+    <div style="display: flex; gap: 12px;">
+        <button id="confirmDeleteBtn" class="btn btn-danger" style="flex:1;">🗑️ 削除を実行</button>
+        <button id="cancelDeleteBtn" class="btn btn-secondary" style="flex:1;">キャンセル</button>
+    </div>
+</script>
+
+<script>
+    const {
+        loadingOverlay: overlay, overlayTitle, overlayFile, progressBarFill, progressPercent, progressMessage,
+        statusAlert, activeProviderTitle, activeProviderDetail, deleteModal, deleteModalContainer,
+        modelList: listEl, orphanCacheCard, orphanCacheList, localActivateHeader,
+        extEndpoint, extModel, extApiKey, extModelSelect, extFetchModelsBtn, extFetchNote, extTestBtn, extTestResult,
+        extSaveAndEnableBtn, extSaveOnlyBtn,
+        oaiApiKey, oaiModelSelect, oaiCustomModel, oaiFetchModelsBtn, oaiTestBtn, oaiTestResult,
+        oaiSaveAndEnableBtn, oaiSaveOnlyBtn,
+        activateLocalBtn, addModelForm, globalRefreshBtn
+    } = jhtml.refs(
+        'loadingOverlay', 'overlayTitle', 'overlayFile', 'progressBarFill', 'progressPercent', 'progressMessage',
+        'statusAlert', 'activeProviderTitle', 'activeProviderDetail', 'deleteModal', 'deleteModalContainer',
+        'modelList', 'orphanCacheCard', 'orphanCacheList', 'localActivateHeader',
+        'extEndpoint', 'extModel', 'extApiKey', 'extModelSelect', 'extFetchModelsBtn', 'extFetchNote', 'extTestBtn', 'extTestResult',
+        'extSaveAndEnableBtn', 'extSaveOnlyBtn',
+        'oaiApiKey', 'oaiModelSelect', 'oaiCustomModel', 'oaiFetchModelsBtn', 'oaiTestBtn', 'oaiTestResult',
+        'oaiSaveAndEnableBtn', 'oaiSaveOnlyBtn',
+        'activateLocalBtn', 'addModelForm', 'globalRefreshBtn'
+    );
+    let progressPollingTimer = null;
+    let currentProvider = 'local';
+
+    // タブ切り替え
+    jhtml.on('.tabs', 'click', '.tab-btn', (e, target) => {
+        jhtml.removeClass('.tab-btn', 'active');
+        jhtml.removeClass('.tab-pane', 'active');
+        jhtml.addClass(target, 'active');
+        const targetPane = jhtml.$(target.getAttribute('data-tab'));
+        if (targetPane) jhtml.addClass(targetPane, 'active');
+    });
+
+    function showAlert(msg, isError = false) {
+        if (statusAlert) {
+            jhtml.alert(statusAlert, msg, { isError, timeout: 5000 });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        if (window.showToast) {
+            window.showToast(msg, isError ? 'error' : 'success');
+        }
+    }
+
+    function showLoading(title) {
+        if (overlayTitle) overlayTitle.textContent = title || 'モデルをロード中...';
+        if (overlayFile) overlayFile.textContent = '';
+        if (progressBarFill) progressBarFill.style.width = '0%';
+        if (progressPercent) progressPercent.textContent = '0%';
+        if (progressMessage) progressMessage.textContent = '接続中...';
+        jhtml.show(overlay, 'flex');
+        startProgressPolling();
+    }
+
+    function hideLoading() {
+        stopProgressPolling();
+        jhtml.hide(overlay);
+    }
+
+    function startProgressPolling() {
+        stopProgressPolling();
+        progressPollingTimer = jhtml.poll(async () => {
+            try {
+                const json = await jhtml.api.get('/api/models?action=progress');
+                if (json.success && json.data) {
+                    const p = json.data;
+                    if (p.file) overlayFile.textContent = `ファイル: ${p.file}`;
+                    if (p.progress !== undefined) {
+                        progressBarFill.style.width = `${p.progress}%`;
+                        progressPercent.textContent = `${p.progress}%`;
+                    }
+                    if (p.message) progressMessage.textContent = p.message;
+                }
+            } catch (e) {}
+            return false;
+        }, { interval: 300 });
+    }
+
+    function stopProgressPolling() {
+        if (typeof progressPollingTimer === 'function') {
+            progressPollingTimer();
+        } else if (progressPollingTimer) {
+            clearInterval(progressPollingTimer);
+        }
+        progressPollingTimer = null;
+    }
+
+    let currentDeleteConfirmHandler = null;
+
+    async function openDeleteModal({ title, desc, showCacheOption, cacheSizeFormatted, onConfirm }) {
+        currentDeleteConfirmHandler = onConfirm;
+        await jhtml.renderTo(deleteModalContainer, 'tpl-delete-modal', {
+            title,
+            desc,
+            showCacheOption: !!showCacheOption,
+            cacheSizeFormatted: cacheSizeFormatted || ''
+        });
+
+        jhtml.show(deleteModal, 'flex');
+    }
+
+    function closeDeleteModal() {
+        jhtml.hide(deleteModal);
+        deleteModalContainer.innerHTML = '';
+        currentDeleteConfirmHandler = null;
+    }
+
+    jhtml.on('#deleteModalContainer', 'click', '#cancelDeleteBtn', closeDeleteModal);
+    jhtml.on('#deleteModalContainer', 'click', '#confirmDeleteBtn', async () => {
+        const checkEl = jhtml.$('deleteWithCacheCheck');
+        const deleteCacheChecked = checkEl ? checkEl.checked : false;
+        const handler = currentDeleteConfirmHandler;
+        closeDeleteModal();
+        if (handler) await handler(deleteCacheChecked);
+    });
+
+    jhtml.on('#deleteModal', 'click', (e) => {
+        if (e.target === deleteModal) closeDeleteModal();
+    });
+    jhtml.on(window, 'keydown', (e) => {
+        if (e.key === 'Escape' && deleteModal.style.display === 'flex') {
+            closeDeleteModal();
+        }
+    });
+
+    async function loadModels() {
+        if (listEl) listEl.innerHTML = '<div style="text-align: center; color: #9ca3af; padding: 20px;">読み込み中...</div>';
+
+        try {
+            const json = await jhtml.api.get('/api/models');
+            if (!json.success || !json.data) return;
+
+            const { provider, activeModel, models, orphanCaches, external, openai } = json.data;
+            currentProvider = provider || 'local';
+
+            if (currentProvider === 'external') {
+                if (activeProviderTitle) activeProviderTitle.textContent = '🌐 外部LLMサーバー (OpenAI互換)';
+                if (activeProviderDetail) activeProviderDetail.textContent = `${external?.endpoint || 'http://localhost:8080/v1'} (モデル: ${external?.model || 'default'})`;
+                jhtml.show(localActivateHeader);
+            } else if (currentProvider === 'openai') {
+                if (activeProviderTitle) activeProviderTitle.textContent = '⚡ OpenAI API (ChatGPT)';
+                if (activeProviderDetail) activeProviderDetail.textContent = `モデル: ${openai?.model || 'gpt-4o-mini'} (${openai?.apiKey ? 'APIキー設定済' : 'APIキー未設定'})`;
+                jhtml.show(localActivateHeader);
+            } else {
+                const activeModelObj = models.find(m => m.id === activeModel);
+                if (activeProviderTitle) activeProviderTitle.textContent = '🤖 ローカルLLM (Transformers.js / ONNX)';
+                if (activeProviderDetail) activeProviderDetail.textContent = activeModelObj ? activeModelObj.name : activeModel;
+                jhtml.hide(localActivateHeader);
+            }
+
+            if (external) {
+                if (extEndpoint) extEndpoint.value = external.endpoint || 'http://localhost:8080/v1';
+                if (extModel) extModel.value = external.model || 'default';
+                if (extApiKey) extApiKey.value = external.apiKey || '';
+            }
+
+            if (openai) {
+                if (oaiApiKey) oaiApiKey.value = openai.apiKey || '';
+                const mSelect = oaiModelSelect;
+                const customInput = oaiCustomModel;
+                
+                // 既存の選択肢にあるか確認
+                let existsInSelect = false;
+                if (mSelect) {
+                    for (let i = 0; i < mSelect.options.length; i++) {
+                        if (mSelect.options[i].value === openai.model) {
+                            mSelect.selectedIndex = i;
+                            existsInSelect = true;
+                            break;
+                        }
+                    }
+
+                    if (existsInSelect) {
+                        jhtml.hide(customInput);
+                    } else if (openai.model) {
+                        mSelect.value = 'custom';
+                        if (customInput) {
+                            customInput.value = openai.model;
+                            jhtml.show(customInput);
+                        }
+                    }
+                }
+            }
+
+            if (models.length === 0) {
+                if (listEl) listEl.innerHTML = '<div style="color: #9ca3af; padding: 10px;">登録されているモデルがありません。</div>';
+            } else {
+                const modelHtmlList = await Promise.all(models.map(m => {
+                    return jhtml.render('tpl-model-item', {
+                        ...m,
+                        currentProvider,
+                        totalCount: models.length
+                    });
+                }));
+                if (listEl) listEl.innerHTML = modelHtmlList.join('');
+            }
+
+            if (orphanCaches && orphanCaches.length > 0) {
+                const orphanHtmlList = await Promise.all(orphanCaches.map(oc => {
+                    return jhtml.render('tpl-orphan-item', oc);
+                }));
+                if (orphanCacheList) orphanCacheList.innerHTML = orphanHtmlList.join('');
+                jhtml.show(orphanCacheCard);
+            } else {
+                jhtml.hide(orphanCacheCard);
+            }
+        } catch (e) { if (listEl) listEl.innerHTML = jhtml.html`<div style="color: red;">通信エラー: ${e.message}</div>`; }
+    }
+
+    async function switchModel(modelId) {
+        showLoading(`[${modelId}] をロード中...`);
+        try {
+            const json = await jhtml.api.post('/api/models?action=switch', { modelId });
+            hideLoading();
+            if (json.success) { showAlert(`ローカルLLMを [${modelId}] に切り替え、有効化しました！`); loadModels(); }
+            else showAlert(`切り替え失敗: ${json.error}`, true);
+        } catch (e) { hideLoading(); showAlert(`通信エラー: ${e.message}`, true); }
+    }
+
+    jhtml.on('#activateLocalBtn', 'click', async () => {
+        try {
+            const json = await jhtml.api.post('/api/models?action=switchProvider', { provider: 'local' });
+            if (json.success) { showAlert('ローカルLLM (Transformers.js) を有効化しました！'); loadModels(); }
+            else showAlert(`切り替え失敗: ${json.error}`, true);
+        } catch (e) { showAlert(`通信エラー: ${e.message}`, true); }
+    });
+
+    // 外部LLM: モデル一覧取得
+    jhtml.on('#extFetchModelsBtn', 'click', async () => {
+        const endpoint = extEndpoint?.value.trim() || '';
+        const apiKey = extApiKey?.value.trim() || '';
+        const fetchBtn = extFetchModelsBtn;
+        const selectEl = extModelSelect;
+        const inputEl = extModel;
+        const noteEl = extFetchNote;
+
+        if (!endpoint) {
+            showToast('エンドポイント URL を入力してください', 'warning');
+            return;
+        }
+
+        const originalBtnText = fetchBtn.innerHTML;
+        fetchBtn.disabled = true;
+        fetchBtn.innerHTML = '⏳ 取得中...';
+
+        try {
+            const json = await jhtml.api.post('/api/models?action=fetchModels', { provider: 'external', endpoint, apiKey });
+            if (json.success && json.data?.models?.length > 0) {
+                const models = json.data.models;
+                selectEl.innerHTML = jhtml.html`
+                    ${models.map(m => jhtml.html`<option value="${m}">${m}</option>`)}
+                    <option value="__custom__">✏️ 手動で自由入力...</option>
+                `;
+
+                // 現在の入力値があればそれを選択
+                const currentVal = inputEl.value.trim();
+                if (models.includes(currentVal)) {
+                    selectEl.value = currentVal;
+                    inputEl.style.display = 'none';
+                } else if (models.length > 0) {
+                    selectEl.value = models[0];
+                    inputEl.value = models[0];
+                    inputEl.style.display = 'none';
+                }
+
+                selectEl.style.display = 'block';
+                noteEl.innerHTML = jhtml.html`✅ <strong>${models.length} 件のモデルを取得しました。</strong> リストから選択できます。`;
+                noteEl.style.color = '#15803d';
+                showAlert(`外部サーバーから ${models.length} 件のモデルを取得しました`);
+            } else {
+                noteEl.innerHTML = jhtml.html`⚠️ <strong>モデル一覧を取得できませんでした:</strong> ${json.error || '不明なエラー'}`;
+                noteEl.style.color = '#b91c1c';
+                showAlert(`モデル一覧取得失敗: ${json.error}`, true);
+            }
+        } catch (e) {
+            noteEl.innerHTML = jhtml.html`⚠️ <strong>通信エラー:</strong> ${e.message}`;
+            noteEl.style.color = '#b91c1c';
+            showAlert(`通信エラー: ${e.message}`, true);
+        } finally {
+            fetchBtn.disabled = false;
+            fetchBtn.innerHTML = originalBtnText;
+        }
+    });
+
+    jhtml.on('#extModelSelect', 'change', (e) => {
+        if (!extModel) return;
+        if (e.target.value === '__custom__') {
+            jhtml.show(extModel);
+            extModel.value = '';
+            extModel.focus();
+        } else {
+            jhtml.hide(extModel);
+            extModel.value = e.target.value;
+        }
+    });
+
+    // 外部LLM: 接続テスト
+    jhtml.on('#extTestBtn', 'click', async () => {
+        const endpoint = extEndpoint?.value.trim() || '';
+        const model = extModel?.value.trim() || '';
+        const apiKey = extApiKey?.value.trim() || '';
+        if (!endpoint) { showToast('エンドポイント URL を入力してください', 'warning'); return; }
+        if (extTestResult) {
+            extTestResult.style.background = '#f3f4f6'; extTestResult.style.color = '#374151'; extTestResult.style.border = '1px solid #d1d5db';
+            extTestResult.innerHTML = '⏳ 外部サーバーに接続テスト中...'; jhtml.show(extTestResult);
+        }
+        try {
+            const json = await jhtml.api.post('/api/models?action=testConnection', { provider: 'external', endpoint, model, apiKey });
+            if (json.success) {
+                if (extTestResult) {
+                    extTestResult.style.background = '#f0fdf4'; extTestResult.style.color = '#166534'; extTestResult.style.border = '1px solid #bbf7d0';
+                    extTestResult.innerHTML = jhtml.html`✅ <strong>接続成功！</strong> サーバー応答: <code>${json.data.reply}</code>`;
+                }
+            } else {
+                if (extTestResult) {
+                    extTestResult.style.background = '#fee2e2'; extTestResult.style.color = '#b91c1c'; extTestResult.style.border = '1px solid #fecaca';
+                    extTestResult.innerHTML = jhtml.html`❌ <strong>接続失敗:</strong> ${json.error}`;
+                }
+            }
+        } catch (e) {
+            if (extTestResult) {
+                extTestResult.style.background = '#fee2e2'; extTestResult.style.color = '#b91c1c'; extTestResult.style.border = '1px solid #fecaca';
+                extTestResult.innerHTML = jhtml.html`❌ <strong>通信エラー:</strong> ${e.message}`;
+            }
+        }
+    });
+
+    async function saveExternalSettings(enable = false) {
+        const endpoint = extEndpoint?.value.trim() || '';
+        const model = extModel?.value.trim() || 'default';
+        const apiKey = extApiKey?.value.trim() || '';
+        if (!endpoint) { showToast('エンドポイント URL を入力してください', 'warning'); return; }
+        try {
+            const json = await jhtml.api.post('/api/models?action=saveExternal', { endpoint, model, apiKey });
+            if (!json.success) { showAlert(`保存失敗: ${json.error}`, true); return; }
+            if (enable) {
+                await jhtml.api.post('/api/models?action=switchProvider', { provider: 'external' });
+                showAlert('外部LLMサーバー設定を保存し、有効化しました！');
+            } else { showAlert('外部LLMサーバー設定を保存しました'); }
+            loadModels();
+        } catch (e) { showAlert(`通信エラー: ${e.message}`, true); }
+    }
+    jhtml.on('#extSaveAndEnableBtn', 'click', () => saveExternalSettings(true));
+    jhtml.on('#extSaveOnlyBtn', 'click', () => saveExternalSettings(false));
+
+    // OpenAI: モデル一覧取得
+    jhtml.on('#oaiFetchModelsBtn', 'click', async () => {
+        const apiKey = oaiApiKey?.value.trim() || '';
+        const fetchBtn = oaiFetchModelsBtn;
+        const selectEl = oaiModelSelect;
+
+        if (!apiKey) {
+            showToast('OpenAI API キーを入力してください', 'warning');
+            return;
+        }
+
+        const originalBtnText = fetchBtn.innerHTML;
+        fetchBtn.disabled = true;
+        fetchBtn.innerHTML = '⏳ 取得中...';
+
+        try {
+            const json = await jhtml.api.post('/api/models?action=fetchModels', { provider: 'openai', apiKey });
+            if (json.success && json.data?.models?.length > 0) {
+                const models = json.data.models;
+                const currentVal = selectEl?.value;
+                if (selectEl) {
+                    // GPTモデルを優先的に上位にソート
+                    models.sort((a, b) => {
+                        const isGptA = a.startsWith('gpt-') || a.startsWith('o1') || a.startsWith('o3');
+                        const isGptB = b.startsWith('gpt-') || b.startsWith('o1') || b.startsWith('o3');
+                        if (isGptA && !isGptB) return -1;
+                        if (!isGptA && isGptB) return 1;
+                        return a.localeCompare(b);
+                    });
+
+                    selectEl.innerHTML = jhtml.html`
+                        ${models.map(m => jhtml.html`<option value="${m}">${m}</option>`)}
+                        <option value="custom">✏️ 手動で自由入力...</option>
+                    `;
+
+                    // デフォルトまたは現在の入力値があれば選択
+                    const currentVal = oaiCustomModel?.value.trim();
+                    if (models.includes(currentVal)) {
+                        selectEl.value = currentVal;
+                        jhtml.hide(oaiCustomModel);
+                    } else if (models.includes('gpt-4o-mini')) {
+                        selectEl.value = 'gpt-4o-mini';
+                        jhtml.hide(oaiCustomModel);
+                    }
+                }
+
+                showAlert(`OpenAI から ${models.length} 件のモデルを取得しました`);
+            } else {
+                showAlert(`モデル一覧取得失敗: ${json.error || 'モデルが見つかりません'}`, true);
+            }
+        } catch (e) {
+            showAlert(`通信エラー: ${e.message}`, true);
+        } finally {
+            fetchBtn.disabled = false;
+            fetchBtn.innerHTML = originalBtnText;
+        }
+    });
+
+    jhtml.on('#oaiModelSelect', 'change', (e) => {
+        if (!oaiCustomModel) return;
+        if (e.target.value === 'custom') {
+            jhtml.show(oaiCustomModel);
+            oaiCustomModel.focus();
+        } else {
+            jhtml.hide(oaiCustomModel);
+        }
+    });
+
+    jhtml.on('#oaiTestBtn', 'click', async () => {
+        const apiKey = oaiApiKey?.value.trim() || '';
+        const mSelect = oaiModelSelect?.value;
+        const model = (mSelect === 'custom') ? oaiCustomModel?.value.trim() : mSelect;
+        if (!apiKey) { showToast('OpenAI API キーを入力してください', 'warning'); return; }
+        if (oaiTestResult) {
+            oaiTestResult.style.background = '#f3f4f6'; oaiTestResult.style.color = '#374151'; oaiTestResult.style.border = '1px solid #d1d5db';
+            oaiTestResult.innerHTML = '⏳ OpenAI API に接続テスト中...'; jhtml.show(oaiTestResult);
+        }
+        try {
+            const json = await jhtml.api.post('/api/models?action=testConnection', { provider: 'openai', apiKey, model });
+            if (json.success) {
+                if (oaiTestResult) {
+                    oaiTestResult.style.background = '#f0fdf4'; oaiTestResult.style.color = '#166534'; oaiTestResult.style.border = '1px solid #bbf7d0';
+                    oaiTestResult.innerHTML = jhtml.html`✅ <strong>接続成功！</strong> OpenAI応答: <code>${json.data.reply}</code>`;
+                }
+            } else {
+                if (oaiTestResult) {
+                    oaiTestResult.style.background = '#fee2e2'; oaiTestResult.style.color = '#b91c1c'; oaiTestResult.style.border = '1px solid #fecaca';
+                    oaiTestResult.innerHTML = jhtml.html`❌ <strong>接続失敗:</strong> ${json.error}`;
+                }
+            }
+        } catch (e) {
+            if (oaiTestResult) {
+                oaiTestResult.style.background = '#fee2e2'; oaiTestResult.style.color = '#b91c1c'; oaiTestResult.style.border = '1px solid #fecaca';
+                oaiTestResult.innerHTML = jhtml.html`❌ <strong>通信エラー:</strong> ${e.message}`;
+            }
+        }
+    });
+
+    async function saveOpenAISettings(enable = false) {
+        const apiKey = oaiApiKey?.value.trim() || '';
+        const mSelect = oaiModelSelect?.value;
+        const model = (mSelect === 'custom') ? oaiCustomModel?.value.trim() : mSelect;
+        if (!apiKey) { showToast('OpenAI API キーを入力してください', 'warning'); return; }
+        try {
+            const json = await jhtml.api.post('/api/models?action=saveOpenAI', { apiKey, model });
+            if (!json.success) { showAlert(`保存失敗: ${json.error}`, true); return; }
+            if (enable) {
+                await jhtml.api.post('/api/models?action=switchProvider', { provider: 'openai' });
+                showAlert('OpenAI 設定を保存し、有効化しました！');
+            } else { showAlert('OpenAI 設定を保存しました'); }
+            loadModels();
+        } catch (e) { showAlert(`通信エラー: ${e.message}`, true); }
+    }
+    jhtml.on('#oaiSaveAndEnableBtn', 'click', () => saveOpenAISettings(true));
+    jhtml.on('#oaiSaveOnlyBtn', 'click', () => saveOpenAISettings(false));
+
+    function deleteCacheOnly(modelId, cacheSize) {
+        openDeleteModal({
+            title: 'キャッシュファイルの削除',
+            desc: jhtml.html`モデル <strong>${modelId}</strong> のキャッシュ（${cacheSize}）を削除します。`,
+            showCacheOption: false,
+            onConfirm: async () => {
+                showLoading('削除中...');
+                try {
+                    const json = await jhtml.api.post('/api/models?action=deleteCache', { modelId });
+                    hideLoading();
+                    if (json.success) { showAlert(`キャッシュを削除しました (${cacheSize} 解放)`); loadModels(); }
+                    else showAlert(`失敗: ${json.error}`, true);
+                } catch (e) { hideLoading(); showAlert(`通信エラー: ${e.message}`, true); }
+            }
+        });
+    }
+
+    function deleteModelItem(modelId, isCached, cacheSize) {
+        openDeleteModal({
+            title: 'モデル項目の削除',
+            desc: jhtml.html`モデル <strong>${modelId}</strong> を設定一覧から削除します。`,
+            showCacheOption: isCached,
+            cacheSizeFormatted: cacheSize,
+            onConfirm: async (deleteCache) => {
+                showLoading('モデルを削除中...');
+                try {
+                    const json = await jhtml.api.post('/api/models?action=delete', { modelId, deleteCache });
+                    hideLoading();
+                    if (json.success) { showAlert(json.message || `モデルを削除しました`); loadModels(); }
+                    else showAlert(`削除失敗: ${json.error}`, true);
+                } catch (e) { hideLoading(); showAlert(`通信エラー: ${e.message}`, true); }
+            }
+        });
+    }
+
+    function deleteOrphanCache(modelId, cacheSize) {
+        openDeleteModal({
+            title: '未登録キャッシュの完全消去',
+            desc: jhtml.html`未登録モデル <strong>${modelId}</strong> のキャッシュ (${cacheSize}) を完全に削除します。`,
+            showCacheOption: false,
+            onConfirm: async () => {
+                showLoading('削除中...');
+                try {
+                    const json = await jhtml.api.post('/api/models?action=deleteCache', { modelId });
+                    hideLoading();
+                    if (json.success) { showAlert('キャッシュを完全消去しました'); loadModels(); }
+                    else showAlert(`失敗: ${json.error}`, true);
+                } catch (e) { hideLoading(); showAlert(`通信エラー: ${e.message}`, true); }
+            }
+        });
+    }
+
+    async function restoreOrphanModel(modelId) {
+        try {
+            const json = await jhtml.api.post('/api/models?action=add', { modelId, name: modelId.split('/').pop(), description: 'キャッシュから再登録', dtype: 'q4', task: 'text-generation' });
+            if (json.success) { showAlert('再登録しました'); loadModels(); }
+            else showAlert(`再登録失敗: ${json.error}`, true);
+        } catch (e) { showAlert(`通信エラー: ${e.message}`, true); }
+    }
+
+    jhtml.on('#addModelForm', 'submit', async (e) => {
+        e.preventDefault();
+        const fData = jhtml.form('#addModelForm');
+        const modelId = (fData.modelId || '').trim();
+        const name = (fData.modelName || '').trim();
+        const description = (fData.modelDescription || '').trim();
+        const dtype = fData.modelDtype;
+        const task = fData.modelTask;
+        if (!modelId) return;
+        try {
+            const json = await jhtml.api.post('/api/models?action=add', { modelId, name, description, dtype, task });
+            if (json.success) { showAlert(`モデル [${modelId}] を追加しました`); addModelForm.reset(); loadModels(); }
+            else showAlert(`追加失敗: ${json.error}`, true);
+        } catch (e) { showAlert(`通信エラー: ${e.message}`, true); }
+    });
+
+    // モデル一覧のイベント委譲（モデル切り替え・キャッシュ削除・項目削除）
+    jhtml.on('#modelList', 'click', '[data-action="switch"]', (e, target) => {
+        const mid = target.dataset.modelId;
+        if (mid) switchModel(mid);
+    });
+    jhtml.on('#modelList', 'click', '[data-action="delete-cache"]', (e, target) => {
+        const mid = target.dataset.modelId;
+        const size = target.dataset.cacheSize;
+        if (mid) deleteCacheOnly(mid, size);
+    });
+    jhtml.on('#modelList', 'click', '[data-action="delete-item"]', (e, target) => {
+        const mid = target.dataset.modelId;
+        const isCached = target.dataset.cached === 'true';
+        const size = target.dataset.cacheSize;
+        if (mid) deleteModelItem(mid, isCached, size);
+    });
+
+    // 孤立キャッシュ一覧のイベント委譲（再追加・完全消去）
+    jhtml.on('#orphanCacheList', 'click', '[data-action="restore-orphan"]', (e, target) => {
+        const mid = target.dataset.modelId;
+        if (mid) restoreOrphanModel(mid);
+    });
+    jhtml.on('#orphanCacheList', 'click', '[data-action="delete-orphan"]', (e, target) => {
+        const mid = target.dataset.modelId;
+        const size = target.dataset.cacheSize;
+        if (mid) deleteOrphanCache(mid, size);
+    });
+
+    jhtml.on('#globalRefreshBtn', 'click', loadModels);
+
+    loadModels();
+</script>
+</body>
+</html>

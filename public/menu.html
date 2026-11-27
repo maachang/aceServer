@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>aceServer - 楽曲一覧</title>
+    <link rel="stylesheet" href="/css/common.css">
+    <link rel="stylesheet" href="/css/ace.css">
+    <script src="/jhtml.browser.js"></script>
+    <script src="/js/header.js"></script>
+    <script src="/js/toast.js"></script>
+</head>
+<body>
+    <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
+    <div class="container narrow">
+        <div class="search">
+            <input type="text" id="keyword" placeholder="キャプション・歌詞で検索">
+            <button class="btn btn-primary" id="btnSearch">検索</button>
+        </div>
+        <div id="list"></div>
+        <div class="pager" id="pager"></div>
+    </div>
+
+    <script>
+        const { html, raw, refs, on, api, query, storage, format } = jhtml;
+        const { keyword, list, pager } = refs('keyword', 'list', 'pager');
+        const LIMIT = 20;
+        let offset = parseInt(query.get('offset', '0'), 10) || 0;
+        let songsById = {};
+
+        // 1 曲分のカード描画
+        function card(s) {
+            const lyrics = s.generated_lyrics || s.lyrics || '';
+            return html`
+            <div class="card" data-id="${s.id}">
+                <p class="song-title">${format.truncate(s.caption, 80)}</p>
+                <div class="meta">
+                    <span>${format.date(s.created_at, 'YYYY/MM/DD HH:mm')}</span>
+                    <span>BPM ${s.bpm || '-'}</span>
+                    <span>${s.keyscale || '-'}</span>
+                    <span>${s.duration ? s.duration + '秒指定' : '長さ自動'}</span>
+                    <span>seed ${s.seed}</span>
+                    <span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
+                </div>
+                <audio controls preload="none" src="/api/songFile?id=${s.id}"></audio>
+                ${lyrics ? raw(html`<details><summary>歌詞</summary><pre class="lyrics">${lyrics}</pre></details>`) : ''}
+                <div class="actions">
+                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
+                    <button class="btn btn-secondary btn-sm" data-action="review" data-id="${s.id}">💡 改善案</button>
+                    <button class="btn btn-danger btn-sm" data-action="delete" data-id="${s.id}">🗑 削除</button>
+                </div>
+                <div class="review-area" data-review-for="${s.id}"></div>
+            </div>`;
+        }
+
+        async function load() {
+            try {
+                const data = await api.get('/api/songs?' + new URLSearchParams({
+                    keyword: keyword.value, limit: LIMIT, offset
+                }));
+                songsById = {};
+                data.items.forEach(x => { songsById[x.id] = x; });
+                list.innerHTML = data.items.length
+                    ? data.items.map(card).join('')
+                    : '<div class="empty">楽曲がありません</div>';
+                const page = Math.floor(offset / LIMIT) + 1;
+                const pages = Math.max(Math.ceil(data.total / LIMIT), 1);
+                pager.innerHTML = html`
+                    <button class="btn btn-secondary btn-sm" data-action="prev" ${offset <= 0 ? raw('disabled') : ''}>◀ 前へ</button>
+                    <span>${page} / ${pages} ページ (${data.total} 曲)</span>
+                    <button class="btn btn-secondary btn-sm" data-action="next" ${offset + LIMIT >= data.total ? raw('disabled') : ''}>次へ ▶</button>`;
+            } catch (e) {
+                showToast('一覧の取得に失敗しました: ' + e.message, 'error');
+            }
+        }
+
+        on('btnSearch', 'click', () => { offset = 0; load(); });
+        on(keyword, 'keydown', (e) => { if (e.key === 'Enter') { offset = 0; load(); } });
+        on(pager, 'click', '[data-action]', (e, el) => {
+            offset = Math.max(offset + (el.dataset.action === 'next' ? LIMIT : -LIMIT), 0);
+            query.set('offset', offset);
+            load();
+        });
+
+        on(list, 'click', '[data-action="delete"]', async (e, el) => {
+            if (!window.confirm('この楽曲を削除します。よろしいですか？')) return;
+            try {
+                await api.post('/api/delete', { id: Number(el.dataset.id) });
+                showToast('削除しました', 'success');
+                load();
+            } catch (err) {
+                showToast('削除に失敗しました: ' + err.message, 'error');
+            }
+        });
+
+        // 💡 改善案: LLM が見直し提案を作る。「この案で作り直す」で新規作成画面へ下書きを引き継ぐ
+        on(list, 'click', '[data-action="review"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            const area = list.querySelector(`[data-review-for="${id}"]`);
+            el.disabled = true;
+            area.innerHTML = '<div class="advice">⏳ 見直し中...</div>';
+            try {
+                const r = await api.post('/api/review', { id });
+                area.innerHTML = html`
+                    <div class="advice">${r.advice}</div>
+                    <div class="preview-box">
+                        <div class="hint">修正キャプション案</div>
+                        <div class="preview-text">${r.suggested_caption}</div>
+                        <button class="btn btn-primary btn-sm" data-action="redo" data-id="${id}">この案で作り直す</button>
+                    </div>`;
+                area.dataset.caption = r.suggested_caption;
+            } catch (err) {
+                area.innerHTML = '';
+                showToast('改善案の取得に失敗しました: ' + err.message, 'error');
+            } finally {
+                el.disabled = false;
+            }
+        });
+        on(list, 'click', '[data-action="redo"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            const area = list.querySelector(`[data-review-for="${id}"]`);
+            const s = songsById[id] || {};
+            storage.session.set('aceDraft', {
+                caption: area.dataset.caption || s.caption || '',
+                lyrics: s.lyrics || '',
+                vocal_language: s.vocal_language || '',
+                duration: s.duration || 0
+            });
+            window.location.href = '/generate.html';
+        });
+
+        load();
+    </script>
+</body>
+</html>

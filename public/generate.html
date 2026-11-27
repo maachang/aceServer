@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>aceServer - 楽曲生成</title>
+    <link rel="stylesheet" href="/css/common.css">
+    <link rel="stylesheet" href="/css/ace.css">
+    <script src="/jhtml.browser.js"></script>
+    <script src="/js/header.js"></script>
+    <script src="/js/toast.js"></script>
+</head>
+<body>
+    <header data-current-page="generate" data-sub-title="新規楽曲生成"></header>
+    <div class="container narrow">
+
+        <!-- ✨ AI アシスト: 日本語のイメージから入力欄の下書きを作る -->
+        <div class="card assist-card">
+            <div class="card-header"><h3 class="card-title">✨ AI アシスト</h3></div>
+            <div class="form-group">
+                <label for="idea">作りたい曲のイメージ <span class="hint">(日本語でOK。キャプション・歌詞・長さ・歌唱言語を提案して下の入力欄に反映します)</span></label>
+                <textarea id="idea" rows="3" placeholder="例: 雨の夜に聴きたい、切ないピアノバラード。女性ボーカルで日本語の歌詞"></textarea>
+            </div>
+            <div class="actions" style="margin-top:0">
+                <button class="btn btn-primary" id="btnAssist">✨ 提案を作成</button>
+                <span class="hint" id="assistNote"></span>
+            </div>
+        </div>
+
+        <div class="card" id="form">
+            <div class="form-group">
+                <label for="caption">キャプション <span class="hint">(曲のスタイル・雰囲気の説明。英語推奨)</span></label>
+                <textarea id="caption" rows="3" placeholder="upbeat j-pop song, female vocal"></textarea>
+                <div class="actions" style="margin-top:6px">
+                    <button class="btn btn-secondary btn-sm" id="btnTranslate">🌐 英語に変換</button>
+                    <span class="warn-text" id="jaWarn" style="display:none">日本語が含まれています。英語に変換すると意図が伝わりやすくなります</span>
+                </div>
+                <div class="preview-box" id="translatePreview" style="display:none">
+                    <div class="hint">変換結果のプレビュー</div>
+                    <div class="preview-text" id="translateText"></div>
+                    <button class="btn btn-primary btn-sm" id="btnAdopt">採用する</button>
+                    <button class="btn btn-secondary btn-sm" id="btnDiscard">破棄</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="lyrics">歌詞 <span class="hint">(空欄: LLM が歌詞を生成 / [Instrumental]: 歌詞なし。歌詞は翻訳されません)</span></label>
+                <textarea id="lyrics" rows="8"></textarea>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="duration">長さ(秒) <span class="hint">(0: 自動 / 10〜600)</span></label>
+                    <input type="number" id="duration" value="0" min="0" max="600" step="1">
+                </div>
+                <div class="form-group">
+                    <label for="vocal_language">歌唱言語</label>
+                    <select id="vocal_language">
+                        <option value="">自動</option>
+                        <option value="ja">日本語 (ja)</option>
+                        <option value="en">英語 (en)</option>
+                        <option value="zh">中国語 (zh)</option>
+                        <option value="ko">韓国語 (ko)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="seed">シード <span class="hint">(-1: ランダム)</span></label>
+                    <input type="number" id="seed" value="-1" step="1">
+                </div>
+            </div>
+
+            <div class="actions">
+                <button class="btn btn-primary" id="btnGenerate">🎼 生成する</button>
+                <button class="btn btn-danger" id="btnCancel" style="display:none">⏹ キャンセル</button>
+            </div>
+        </div>
+
+        <div class="card" id="progress" style="display:none"></div>
+        <div class="card" id="resultCard" style="display:none"></div>
+    </div>
+
+    <script>
+        const { html, raw, refs, on, api, form, show, hide, poll, storage } = jhtml;
+        const {
+            idea, assistNote, btnAssist, caption, lyrics, duration, vocal_language, jaWarn,
+            btnTranslate, translatePreview, translateText, btnAdopt, btnDiscard,
+            btnGenerate, btnCancel, progress, resultCard
+        } = refs('idea', 'assistNote', 'btnAssist', 'caption', 'lyrics', 'duration', 'vocal_language', 'jaWarn',
+            'btnTranslate', 'translatePreview', 'translateText', 'btnAdopt', 'btnDiscard',
+            'btnGenerate', 'btnCancel', 'progress', 'resultCard');
+        const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
+        const JA_RE = /[぀-ゟ゠-ヿ一-龯]/;
+        let currentTaskId = '';
+        let stopPoll = null;
+
+        function errorText(e) {
+            return e.data && e.data.errors ? e.data.errors.map(x => x.message).join(' / ') : e.message;
+        }
+
+        // キャプションに日本語が含まれる間は英語化を促す
+        function updateJaWarn() {
+            (JA_RE.test(caption.value) ? show : hide)(jaWarn, 'inline');
+        }
+        on(caption, 'input', updateJaWarn);
+
+        // ---- ✨ AI アシスト ----
+        on(btnAssist, 'click', async () => {
+            const text = idea.value.trim();
+            if (!text) { showToast('作りたい曲のイメージを入力してください', 'error'); return; }
+            btnAssist.disabled = true;
+            assistNote.textContent = '⏳ LLM が提案を作成中...';
+            try {
+                const r = await api.post('/api/assist', { idea: text });
+                form.fill('form', {
+                    caption: r.caption, lyrics: r.lyrics,
+                    duration: r.duration, vocal_language: r.vocal_language
+                });
+                updateJaWarn();
+                hide(translatePreview);
+                assistNote.textContent = '💬 ' + (r.explanation || '提案を入力欄に反映しました') + '（確認・編集してから生成してください）';
+                showToast('提案を入力欄に反映しました', 'success');
+            } catch (e) {
+                assistNote.textContent = '';
+                showToast('アシストに失敗しました: ' + errorText(e), 'error');
+            } finally {
+                btnAssist.disabled = false;
+            }
+        });
+
+        // ---- 🌐 英語に変換 (プレビュー → 採用) ----
+        on(btnTranslate, 'click', async () => {
+            const text = caption.value.trim();
+            if (!text) { showToast('キャプションを入力してください', 'error'); return; }
+            btnTranslate.disabled = true;
+            try {
+                const r = await api.post('/api/translate', { text });
+                if (!r.changed) {
+                    showToast(r.hasJapanese ? '変換結果を取得できませんでした' : '日本語が含まれていないため変換不要です', 'success');
+                    return;
+                }
+                translateText.textContent = r.translatedText;
+                show(translatePreview);
+            } catch (e) {
+                showToast('変換に失敗しました: ' + errorText(e), 'error');
+            } finally {
+                btnTranslate.disabled = false;
+            }
+        });
+        on(btnAdopt, 'click', () => {
+            caption.value = translateText.textContent;
+            hide(translatePreview);
+            updateJaWarn();
+        });
+        on(btnDiscard, 'click', () => hide(translatePreview));
+
+        // ---- 生成 ----
+        function setRunning(running) {
+            btnGenerate.disabled = running;
+            (running ? show : hide)(btnCancel, 'inline-flex');
+        }
+
+        function showResult(s) {
+            const text = s.generated_lyrics || s.lyrics || '';
+            resultCard.innerHTML = html`
+                <p class="song-title">✅ 生成完了</p>
+                <div class="meta">
+                    <span>BPM ${s.bpm || '-'}</span><span>${s.keyscale || '-'}</span>
+                    <span>seed ${s.seed}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
+                </div>
+                <audio controls autoplay src="/api/songFile?id=${s.id}"></audio>
+                ${text ? raw(html`<details open><summary>歌詞</summary><pre class="lyrics">${text}</pre></details>`) : ''}
+                <div class="actions">
+                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
+                    <a class="btn btn-secondary btn-sm" href="/menu.html">一覧を見る</a>
+                </div>`;
+            show(resultCard);
+        }
+
+        on(btnGenerate, 'click', async () => {
+            const data = form('form');
+            data.caption = (data.caption || '').trim();
+            if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
+            data.duration = data.duration || 0;
+            data.seed = data.seed === null ? -1 : data.seed;
+
+            hide(resultCard);
+            try {
+                const res = await api.post('/api/generate', data);
+                currentTaskId = res.taskId;
+            } catch (e) {
+                showToast('生成を開始できませんでした: ' + errorText(e), 'error');
+                return;
+            }
+
+            setRunning(true);
+            show(progress);
+            progress.innerHTML = '⏳ 生成を開始しました...';
+            stopPoll = poll(async () => {
+                const st = await api.get('/api/generate?taskId=' + encodeURIComponent(currentTaskId));
+                if (st.status === 'failed') throw new Error(st.error || '楽曲生成に失敗しました');
+                if (st.status === 'running') {
+                    progress.innerHTML = html`⏳ ${STAGE_LABEL[st.stage] || '生成中'} … ${st.elapsedSec} 秒経過`;
+                    return false;
+                }
+                setRunning(false);
+                hide(progress);
+                showResult(st.data);
+                showToast('楽曲を生成しました', 'success');
+                return true;
+            }, {
+                interval: 1000,
+                onError: (e) => {
+                    // 失敗(failed) もタスク消失(404) も、ここで終了扱いにする
+                    if (stopPoll) stopPoll();
+                    setRunning(false);
+                    hide(progress);
+                    showToast('生成に失敗しました: ' + e.message, 'error');
+                }
+            });
+        });
+
+        on(btnCancel, 'click', async () => {
+            try {
+                await api.post('/api/generate', { action: 'cancel', taskId: currentTaskId });
+            } catch (e) {}
+            if (stopPoll) stopPoll();
+            setRunning(false);
+            hide(progress);
+            showToast('キャンセルしました', 'success');
+        });
+
+        // 一覧の「💡 改善案 → この案で作り直す」から引き継いだ下書きを反映
+        const draft = storage.session.get('aceDraft');
+        if (draft) {
+            storage.session.remove('aceDraft');
+            form.fill('form', {
+                caption: draft.caption || '', lyrics: draft.lyrics || '',
+                vocal_language: draft.vocal_language || '', duration: draft.duration || 0
+            });
+        }
+        updateJaWarn();
+    </script>
+</body>
+</html>

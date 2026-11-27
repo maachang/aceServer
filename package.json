@@ -1,0 +1,12 @@
+{
+  "name": "aceServer",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "maachang",
+    "build": "mcbuild"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.2.0"
+  }
+}

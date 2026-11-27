@@ -1,0 +1,201 @@
+/**
+ * 楽曲生成実行 API (非同期タスク・ポーリング方式)
+ * POST /api/generate                  : 生成開始 (taskId を即時返却)
+ * GET  /api/generate?taskId=xxx       : 生成ステータス確認
+ * POST /api/generate (action:cancel)  : 生成キャンセル
+ *
+ * 内部処理: ace-server の /lm (歌詞・メタ生成) → /synth (音声化) の 2 段階。
+ */
+
+// グローバルタスク管理マップ
+if (!global.__aceTasks) {
+    global.__aceTasks = new Map();
+}
+
+// 30分以上経過した古いタスクの定期クリーンアップ
+setInterval(() => {
+    const now = Date.now();
+    for (const [id, task] of global.__aceTasks.entries()) {
+        if (task.status !== 'running' && now - task.createdTime > 30 * 60 * 1000) {
+            global.__aceTasks.delete(id);
+        }
+    }
+}, 60000);
+
+/**
+ * 生成本体 (バックグラウンド実行)
+ */
+async function runTask(task, conf, params, aceClient, songModel) {
+    const ac = task.abortController;
+    try {
+        const defaults = conf.defaults || {};
+
+        // ---- 1) /lm : 歌詞・メタ情報・オーディオコード生成 ----
+        task.stage = 'lm';
+        const lmReq = {
+            caption: params.caption,
+            lyrics: params.lyrics || '',
+            vocal_language: params.vocal_language || '',
+            duration: params.duration || 0,
+            seed: params.seed !== undefined ? params.seed : -1
+        };
+        task.jobId = await aceClient.startJob(conf, '/lm', lmReq, ac.signal);
+        await aceClient.waitDone(conf, task.jobId, ac.signal);
+        const lmRes = await aceClient.getResult(conf, task.jobId, ac.signal);
+        const lmArr = await lmRes.json();
+        if (!Array.isArray(lmArr) || !lmArr[0]) {
+            throw new Error('/lm の結果が空でした');
+        }
+        const lm = lmArr[0];
+
+        // ---- 2) /synth : 音声化 (turbo プリセット固定) ----
+        task.stage = 'synth';
+        const synthReq = Object.assign({}, lm, {
+            inference_steps: defaults.inference_steps,
+            guidance_scale: defaults.guidance_scale,
+            shift: defaults.shift,
+            output_format: defaults.output_format || 'mp3'
+        });
+        task.jobId = await aceClient.startJob(conf, '/synth', synthReq, ac.signal);
+        await aceClient.waitDone(conf, task.jobId, ac.signal);
+        const synthRes = await aceClient.getResult(conf, task.jobId, ac.signal);
+        const contentType = synthRes.headers.get('content-type') || '';
+        const buf = Buffer.from(await synthRes.arrayBuffer());
+
+        // multipart/mixed から音声パート (audio/*) を取り出す。単一音声ならそのまま使う
+        let audio = null;
+        if (/multipart\//i.test(contentType)) {
+            const parts = aceClient.parseMultipart(buf, contentType);
+            audio = parts.find(p => /^audio\//i.test(p.headers['content-type'] || ''));
+            audio = audio ? audio.body : null;
+        } else if (/^audio\//i.test(contentType)) {
+            audio = buf;
+        }
+        if (!audio || audio.length === 0) {
+            throw new Error('/synth の結果から音声データを取得できませんでした');
+        }
+
+        // ---- 3) 保存 ----
+        task.stage = 'save';
+        const format = (synthReq.output_format || 'mp3').startsWith('wav') ? 'wav' : 'mp3';
+        const audioPath = songModel.saveAudioFile(audio, format);
+        const generationMs = Date.now() - task.startTime;
+        const id = songModel.create({
+            caption: params.caption,
+            lyrics: params.lyrics || '',
+            vocal_language: params.vocal_language || '',
+            duration: params.duration || 0,
+            seed: lm.seed !== undefined ? lm.seed : params.seed,
+            generated_caption: lm.caption || '',
+            generated_lyrics: lm.lyrics || '',
+            bpm: lm.bpm,
+            keyscale: lm.keyscale,
+            timesignature: lm.timesignature,
+            inference_steps: synthReq.inference_steps,
+            guidance_scale: synthReq.guidance_scale,
+            shift: synthReq.shift,
+            audio_path: audioPath,
+            audio_format: format,
+            server_url: conf.baseUrl,
+            generation_time_ms: generationMs
+        });
+
+        if (task.status === 'running') {
+            task.status = 'completed';
+            task.result = { data: songModel.getById(id) };
+        }
+    } catch (e) {
+        if (task.status === 'running') {
+            task.status = 'failed';
+            task.error = e.message || String(e);
+        }
+        console.error('[generate.mt.js] task failed:', task.error);
+    }
+}
+
+exports.handler = async function() {
+    const validate = $loadLib('validate.js');
+    const songSchema = $loadLib('validates/song.js');
+    const aceClient = $loadLib('aceClient.js');
+    const songModel = $loadLib('songModel.js');
+    const conf = $loadConf('aceServer');
+
+    const method = $request.method;
+    let body = $request.body || {};
+    if (typeof body === 'string') {
+        try { body = JSON.parse(body); } catch (e) { body = {}; }
+    }
+    const taskId = $request.getQuery('taskId', '') || body.taskId || '';
+    const action = $request.getQuery('action', '') || body.action || '';
+
+    // キャンセル要求
+    if (action === 'cancel') {
+        const task = taskId ? global.__aceTasks.get(taskId) : null;
+        if (task && task.status === 'running') {
+            task.status = 'failed';
+            task.error = 'ユーザーによって生成がキャンセルされました';
+            try { task.abortController.abort(new Error('CLIENT_ABORTED')); } catch (e) {}
+            if (task.jobId) aceClient.cancelJob(conf, task.jobId);
+        }
+        return { success: true, message: 'キャンセル処理を実行しました' };
+    }
+
+    // ステータス確認
+    if (method === 'GET' && taskId) {
+        const task = global.__aceTasks.get(taskId);
+        if (!task) {
+            $response.status(404);
+            return { success: false, error: '指定された生成タスクが存在しないか、有効期限が切れています' };
+        }
+        if (task.status === 'running') {
+            const elapsedMs = Date.now() - task.startTime;
+            return {
+                success: true, taskId: task.id, status: 'running', stage: task.stage,
+                elapsedMs, elapsedSec: (elapsedMs / 1000).toFixed(1)
+            };
+        }
+        if (task.status === 'completed') {
+            return { success: true, taskId: task.id, status: 'completed', ...task.result };
+        }
+        return { success: false, taskId: task.id, status: 'failed', error: task.error || '楽曲生成に失敗しました' };
+    }
+
+    if (method !== 'POST') {
+        $response.status(405);
+        return { success: false, error: 'Method Not Allowed' };
+    }
+
+    // バリデーション
+    const checkResult = validate.check(body, songSchema);
+    if (!checkResult.valid) {
+        $response.status(400);
+        return { success: false, errors: checkResult.errors };
+    }
+
+    // ace-server は 1 ジョブずつ処理するため、実行中タスクがあれば受け付けない
+    for (const t of global.__aceTasks.values()) {
+        if (t.status === 'running') {
+            $response.status(409);
+            return { success: false, error: '別の楽曲を生成中です。完了後に再度実行してください' };
+        }
+    }
+
+    const id = require('node:crypto').randomUUID();
+    const task = {
+        id,
+        status: 'running',
+        stage: 'lm',
+        jobId: '',
+        startTime: Date.now(),
+        createdTime: Date.now(),
+        abortController: new AbortController(),
+        result: null,
+        error: ''
+    };
+    global.__aceTasks.set(id, task);
+
+    // 待たずにバックグラウンド実行 (ブラウザは taskId でポーリング)
+    runTask(task, conf, checkResult.data, aceClient, songModel);
+
+    return { success: true, taskId: id, status: 'running' };
+};

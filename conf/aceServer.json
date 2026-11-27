@@ -1,0 +1,18 @@
+{
+  // acestep.cpp (ace-server) の接続先
+  "baseUrl": "http://192.168.0.231:8085",
+
+  // 1 ジョブあたりの最大待機時間 (ミリ秒)。/lm と /synth それぞれに適用
+  "timeoutMs": 600000,
+
+  // ジョブ状態のポーリング間隔 (ミリ秒)
+  "pollIntervalMs": 1000,
+
+  // 生成パラメータ (turbo プリセット固定。GET /props の presets.turbo に相当)
+  "defaults": {
+    "inference_steps": 8,
+    "guidance_scale": 1.0,
+    "shift": 3.0,
+    "output_format": "mp3"
+  }
+}
