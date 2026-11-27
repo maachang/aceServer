@@ -59,19 +59,12 @@
                     <span class="warn-text" id="jaWarn" style="display:none">日本語が含まれています。英語に変換すると意図が伝わりやすくなります</span>
                 </div>
                 <label class="check-row" style="margin-top:8px"><input type="checkbox" id="loopMode"> 🔁 ループ向けにする <span class="hint">(つなぎ目が自然になりやすいタグをキャプションに追加します)</span></label>
-                <details class="style-picker">
+                <details class="style-picker" id="stylePickerBox">
                     <summary>🎛 スタイル・楽器を選んで追加</summary>
                     <div class="hint">クリックで英語タグがキャプションに追加されます（もう一度クリックで外れます）。</div>
                     <div class="actions" style="margin:8px 0">
                         <button type="button" class="btn btn-primary btn-sm" id="btnStyleAssist">✨ AI に提案してもらう</button>
-                        <span class="hint" id="styleAssistNote">今のキャプションや「作りたい曲のイメージ」から、追加するとよいスタイル・楽器を提案します（下のチップにないものも含みます）</span>
-                    </div>
-                    <div class="preview-box" id="stylePreview" style="display:none">
-                        <div class="hint">提案（確認してから追加されます）</div>
-                        <div class="chips" id="styleSuggestChips"></div>
-                        <div class="preview-text" id="styleSuggestNote" style="font-weight:400"></div>
-                        <button type="button" class="btn btn-primary btn-sm" id="btnStyleAdd">追加する</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="btnStyleDiscard">破棄</button>
+                        <span class="hint" id="styleAssistNote">今のキャプションや「作りたい曲のイメージ」から、合うスタイル・楽器を選んで、下のチップをONにします</span>
                     </div>
                     <div id="stylePicker"></div>
                 </details>
@@ -192,6 +185,7 @@
 
         // ---- スタイル・楽器の選択 (キャプションのカンマ区切りタグを追加/削除) ----
         const stylePicker = $('stylePicker');
+        const pickerBox = $('stylePickerBox');   // チップ全体 (固定のチップ + AI の提案の行)
         const capTags = () => caption.value.split(',').map(t => t.trim()).filter(Boolean);
         stylePicker.innerHTML = window.STYLE_TAG_GROUPS.map(g => html`
             <div class="style-group"><div class="style-group-name">${g.name}</div><div class="chips">
@@ -201,9 +195,9 @@
             const have = capTags().map(t => t.toLowerCase());
             // キャプションにループ向けタグが全て入っていれば、ループ向けのチェックも入る (編集で読み込んだ曲にも追従)
             loopMode.checked = LOOP_TAGS.every(t => have.includes(t));
-            stylePicker.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', have.includes(c.dataset.tag.toLowerCase())));
+            pickerBox.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', have.includes(c.dataset.tag.toLowerCase())));
         }
-        on(stylePicker, 'click', '.chip', (e, el) => {
+        on(pickerBox, 'click', '.chip', (e, el) => {
             const tag = el.dataset.tag;
             const tags = capTags();
             const i = tags.findIndex(t => t.toLowerCase() === tag.toLowerCase());
@@ -212,10 +206,8 @@
             updateJaWarn();
         });
 
-        // ---- AI にスタイル・楽器を提案してもらう (プレビュー → 追加する) ----
-        const { btnStyleAssist, styleAssistNote, stylePreview, styleSuggestChips, styleSuggestNote, btnStyleAdd, btnStyleDiscard } =
-            refs('btnStyleAssist', 'styleAssistNote', 'stylePreview', 'styleSuggestChips', 'styleSuggestNote', 'btnStyleAdd', 'btnStyleDiscard');
-        let suggestedTags = [];
+        // ---- AI にスタイル・楽器を提案してもらう (チップの中から選び、そのチップを ON にする) ----
+        const { btnStyleAssist, styleAssistNote } = refs('btnStyleAssist', 'styleAssistNote');
         on(btnStyleAssist, 'click', async () => {
             if (!caption.value.trim() && !idea.value.trim()) {
                 showToast('キャプションか、作りたい曲のイメージを入力してください', 'error');
@@ -229,28 +221,25 @@
                     caption: caption.value, idea: idea.value,
                     instrumental: instrumental.checked || lyrics.value.trim() === ''
                 });
-                suggestedTags = r.tags;
-                styleSuggestChips.innerHTML = r.tags.map(t => html`<span class="chip active">${t}</span>`).join('');
-                styleSuggestNote.textContent = r.explanation || '';
-                show(stylePreview);
+                // 提案されたチップを ON にする (= キャプションにそのタグを入れる)
+                const tags = capTags();
+                r.tags.forEach(t => {
+                    if (!tags.some(x => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+                });
+                caption.value = tags.join(', ');
+                updateJaWarn();
+                const names = r.tags.map(t => {
+                    const c = pickerBox.querySelector(`.chip[data-tag="${t}"]`);
+                    return c ? c.textContent : t;
+                });
+                styleAssistNote.textContent = `💬 ${names.join('・')} をONにしました。${r.explanation || ''}`;
             } catch (e) {
                 showToast('提案を作成できませんでした: ' + errorText(e), 'error');
+                styleAssistNote.textContent = noteBefore;
             } finally {
                 btnStyleAssist.disabled = false;
-                styleAssistNote.textContent = noteBefore;
             }
         });
-        on(btnStyleAdd, 'click', () => {
-            const tags = capTags();
-            suggestedTags.forEach(t => {
-                if (!tags.some(x => x.toLowerCase() === t.toLowerCase())) tags.push(t);
-            });
-            caption.value = tags.join(', ');
-            hide(stylePreview);
-            updateJaWarn();
-            showToast('キャプションに追加しました', 'success');
-        });
-        on(btnStyleDiscard, 'click', () => hide(stylePreview));
 
         function updateJaWarn() {
             refreshChips();
