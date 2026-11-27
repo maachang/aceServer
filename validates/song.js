@@ -32,6 +32,13 @@ module.exports = {
         maxLen: 10,
         default: ''
     },
+    // AI アシストに入力した「作りたい曲のイメージ」(任意。一覧の見出し・編集時の復元に使う)
+    idea: {
+        type: 'string',
+        required: false,
+        maxLen: 2000,
+        default: ''
+    },
     // 曲のタイトル (任意)
     title: {
         type: 'string',

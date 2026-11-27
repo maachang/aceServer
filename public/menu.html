@@ -55,8 +55,7 @@
             const lyrics = (s.generated_lyrics || s.lyrics || '').replace(/\[[^\]]*\]\s*/g, '').trim();
             return html`
             <div class="song-card" data-action="open" data-id="${s.root_id}">
-                ${s.title ? raw(html`<div class="card-title">${s.title}</div>`) : ''}
-                <div class="card-caption">${s.caption}</div>
+                <div class="${s.title ? 'card-title' : 'card-caption'}">${s.title || s.idea || s.caption}</div>
                 ${s.memo ? raw(html`<div class="card-memo">📝 ${s.memo}</div>`) : ''}
                 ${lyrics ? raw(html`<div class="card-lyrics">${lyrics}</div>`) : ''}
                 <div class="meta">
@@ -120,6 +119,7 @@
                     </div>
                 </div>
 
+                ${s.idea ? raw(html`<div class="detail-section"><h4>作りたい曲のイメージ (AI アシストの入力)</h4><div class="detail-text">${s.idea}</div></div>`) : ''}
                 <div class="detail-section"><h4>キャプション (入力)</h4><div class="detail-text">${s.caption}</div></div>
                 ${s.generated_caption && s.generated_caption !== s.caption ? raw(html`<div class="detail-section"><h4>キャプション (ace-server が補完)</h4><div class="detail-text">${s.generated_caption}</div></div>`) : ''}
                 ${lyrics ? raw(html`<div class="detail-section"><h4>歌詞${s.lyrics ? '' : ' (自動生成)'}</h4><pre class="lyrics" style="margin:0">${lyrics}</pre></div>`) : ''}
@@ -172,7 +172,7 @@
 
         // 削除確認ダイアログ (OK で true / キャンセル・背景クリック・Esc で false)
         function confirmDelete(s) {
-            $('confirmText').textContent = (s.title || s.caption || ('楽曲 #' + s.id)).slice(0, 80)
+            $('confirmText').textContent = (s.title || s.idea || s.caption || ('楽曲 #' + s.id)).slice(0, 80)
                 + (s.version_count > 1 ? `（編集して作った履歴 ${s.version_count - 1} 件も一緒に削除します）` : '');
             confirmModal.style.display = 'flex';
             return new Promise((resolve) => {

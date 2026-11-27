@@ -49,7 +49,10 @@
         <div class="card" id="form">
             <div class="form-group">
                 <label for="title">タイトル <span class="hint">(任意。履歴で曲を見分けるための名前。履歴の名前をクリックしてもその場で変更できます)</span></label>
-                <input type="text" id="title" maxlength="100" placeholder="例: 夏の朝のポップス">
+                <div style="display:flex;gap:8px">
+                    <input type="text" id="title" maxlength="100" placeholder="例: 夏の朝のポップス" style="flex:1">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnTitleAssist" title="AI アシストの文章（なければキャプション）から、日本語のタイトルを作ります">✨ AI生成</button>
+                </div>
             </div>
             <div class="form-group">
                 <label for="caption">キャプション <span class="hint">(曲のスタイル・雰囲気の説明。英語推奨)</span></label>
@@ -298,6 +301,27 @@
         });
         on(btnDiscard, 'click', () => hide(translatePreview));
 
+        // ---- タイトルの AI 生成 (AI アシストの文章があればそれを、なければキャプションを元に日本語で) ----
+        const btnTitleAssist = $('btnTitleAssist');
+        on(btnTitleAssist, 'click', async () => {
+            if (!idea.value.trim() && !caption.value.trim()) {
+                showToast('作りたい曲のイメージか、キャプションを入力してください', 'error');
+                return;
+            }
+            btnTitleAssist.disabled = true;
+            btnTitleAssist.textContent = '⏳ 作成中...';
+            try {
+                const r = await api.post('/api/titleAssist', { idea: idea.value, caption: caption.value });
+                $('title').value = r.title;
+                showToast(`タイトルを作りました（${r.source === 'idea' ? 'AI アシストの文章' : 'キャプション'}から）`, 'success');
+            } catch (e) {
+                showToast('タイトルを作成できませんでした: ' + errorText(e), 'error');
+            } finally {
+                btnTitleAssist.disabled = false;
+                btnTitleAssist.textContent = '✨ AI生成';
+            }
+        });
+
         // ---- 生成 ----
         let genTimerId = null;
         function setRunning(running) {
@@ -338,6 +362,7 @@
             const data = form('form');
             data.caption = (data.caption || '').trim();
             data.title = (data.title || '').trim();
+            data.idea = idea.value.trim();   // AI アシストに入れた文章も保存する (一覧の見出し・編集時の復元用)
             if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
             // 歌詞なし: チェックあり or 歌詞が空欄 → [Instrumental]
             const noLyrics = instrumental.checked || (lyrics.value || '').trim() === '';
@@ -412,7 +437,7 @@
             <div class="h-item ${playingId === s.id ? 'current' : ''}" data-id="${s.id}">
                 <button class="h-play" data-action="play" data-id="${s.id}" title="再生 / 一時停止">${playing ? '⏸' : '▶'}</button>
                 <div class="h-main">
-                    <div class="h-name ${s.title ? '' : 'untitled'}" data-action="rename" data-id="${s.id}" title="クリックで名前を変更">${s.title || s.caption}</div>
+                    <div class="h-name ${s.title ? '' : 'untitled'}" data-action="rename" data-id="${s.id}" title="クリックで名前を変更">${s.title || s.idea || s.caption}</div>
                     <div class="h-meta">
                         <span>${fmtDate(s.created_at)}</span>
                         ${s.memo ? raw(html`<span title="${s.memo}">📝</span>`) : ''}
@@ -477,7 +502,7 @@
             }
             const s = songsById[id];
             playingId = id;
-            histNow.textContent = '♪ ' + (s.title || s.caption);
+            histNow.textContent = '♪ ' + (s.title || s.idea || s.caption);
             histAudio.src = '/api/songFile?id=' + id;
             histAudio.play().catch(() => {});
             updatePlayState();
@@ -508,7 +533,7 @@
                         songsById[id] = r.data;
                         const i = historyItems.findIndex(x => x.id === id);
                         if (i >= 0) historyItems[i] = r.data;
-                        if (playingId === id) histNow.textContent = '♪ ' + (r.data.title || r.data.caption);
+                        if (playingId === id) histNow.textContent = '♪ ' + (r.data.title || r.data.idea || r.data.caption);
                         showToast('名前を保存しました', 'success');
                     } catch (err) {
                         showToast('名前の保存に失敗しました: ' + err.message, 'error');
@@ -532,6 +557,7 @@
             parentId = null;
             musicId = 0;
             loadHistory();
+            idea.value = '';
             form.fill('form', { title: '', caption: '', vocal_language: '', duration: 0, seed: -1 });
             setLyrics('');
             hide(editBanner);
@@ -558,6 +584,7 @@
                 songsById[id] = s;
                 parentId = s.id;
                 // 歌詞は、自動生成された歌詞も含めて編集できるよう最終歌詞を優先。シードはランダムに戻す
+                idea.value = s.idea || '';   // AI アシストに入れた文章を戻す
                 form.fill('form', {
                     title: '',
                     caption: s.caption,
@@ -566,7 +593,7 @@
                     seed: -1
                 });
                 setLyrics(s.generated_lyrics || s.lyrics || '');
-                setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
+                setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.idea || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
                 hide(resultCard);
                 updateJaWarn();
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -606,6 +633,7 @@
                     </div>
                 </div>
 
+                ${s.idea ? raw(html`<div class="detail-section"><h4>作りたい曲のイメージ (AI アシストの入力)</h4><div class="detail-text">${s.idea}</div></div>`) : ''}
                 <div class="detail-section"><h4>キャプション (入力)</h4><div class="detail-text">${s.caption}</div></div>
                 ${s.generated_caption && s.generated_caption !== s.caption ? raw(html`<div class="detail-section"><h4>キャプション (ace-server が補完)</h4><div class="detail-text">${s.generated_caption}</div></div>`) : ''}
                 ${lyrics ? raw(html`<div class="detail-section"><h4>歌詞${s.lyrics ? '' : ' (自動生成)'}</h4><pre class="lyrics" style="margin:0">${lyrics}</pre></div>`) : ''}
@@ -659,7 +687,7 @@
 
         // 削除確認ダイアログ (OK で true / キャンセル・背景クリック・Esc で false)
         function confirmDelete(s) {
-            $('confirmText').textContent = (s.title || s.caption || ('楽曲 #' + s.id)).slice(0, 80);
+            $('confirmText').textContent = (s.title || s.idea || s.caption || ('楽曲 #' + s.id)).slice(0, 80);
             confirmModal.style.display = 'flex';
             return new Promise((resolve) => {
                 const done = (v) => {

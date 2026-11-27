@@ -99,6 +99,7 @@ async function runTask(task, conf, params, aceClient, songModel) {
             server_url: conf.baseUrl,
             generation_time_ms: generationMs,
             title: params.title || '',
+            idea: params.idea || '',
             parent_id: params.parent_id || null
         });
 
