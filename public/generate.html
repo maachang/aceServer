@@ -173,6 +173,10 @@
         // ---- ループ向け・スタイル/楽器のチップ: キャプション欄は書き換えず、選択の状態だけを持つ ----
         //   生成するときに「キャプション欄の文字 + 選んだチップのタグ + ループ向けタグ」を結合して使う (buildCaption)
         const LOOP_TAGS = ['seamless loop', 'steady rhythm', 'no intro', 'no fade out'];
+        // 歌詞なし (インストゥルメンタル) のとき、BGM 向けにするために、生成時にキャプションへ足すタグ
+        const BGM_TAGS = ['instrumental', 'background music', 'no vocals', 'continuous and consistent energy throughout'];
+        const BGM_DURATION = 120;   // 歌詞なしで、長さが「自動」のときの秒数
+        const isInstrumental = () => instrumental.checked || (lyrics.value || '').trim() === '';
         const loopMode = $('loopMode');
         const stylePicker = $('stylePicker');
         const pickerBox = $('stylePickerBox');
@@ -227,6 +231,7 @@
             const add = (t) => { if (!lower.includes(t.toLowerCase())) { parts.push(t); lower.push(t.toLowerCase()); } };
             selectedTags.forEach(add);
             if (loopMode.checked) LOOP_TAGS.forEach(add);
+            if (isInstrumental()) BGM_TAGS.forEach(add);   // 歌詞なし = BGM
             return parts.join(', ');
         }
         on(loopMode, 'change', () => hide(mergedBox));
@@ -408,7 +413,7 @@
             // 1) 英語のキャプション (AI アシスト)。歌詞・長さ・歌唱言語は、画面の入力欄の値をそのまま使う (上書きしない)
             if (text && !assistDone) {
                 genStage.textContent = 'AI が曲のスタイルを考えています...';
-                const r = await api.post('/api/assist', { idea: text });
+                const r = await api.post('/api/assist', { idea: text, instrumental: isInstrumental() });
                 if (genAborted) return;
                 baseCaption = r.caption;
                 assistDone = true; assistIdea = text;
@@ -454,6 +459,7 @@
             data.lyrics = noLyrics ? '[Instrumental]' : lyrics.value;
             delete data.instrumental;
             data.duration = data.duration || 0;
+            if (noLyrics && !data.duration) data.duration = BGM_DURATION;   // 歌詞なし (BGM) で長さが自動のときは、BGM らしい長さにする
             data.seed = data.seed === null ? -1 : data.seed;
             if (parentId) {
                 data.parent_id = parentId;

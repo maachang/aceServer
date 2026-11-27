@@ -12,5 +12,7 @@ module.exports = {
             minLen: '作りたい曲のイメージを入力してください',
             maxLen: 'テキストが長すぎます (最大 2000 文字)'
         }
-    }
+    },
+    // 歌詞なし (BGM) として作る場合 true (任意)
+    instrumental: { type: 'boolean', default: false }
 };
