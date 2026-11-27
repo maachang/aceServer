@@ -73,13 +73,10 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .h-head { display: flex; flex-direction: column; gap: 6px; position: sticky; top: -10px; background: #fff; padding: 2px 0 8px; z-index: 1; }
 .h-title { font-weight: 700; font-size: 14px; }
 .h-head input[type=text] { width: 100%; box-sizing: border-box; }
-.h-player audio { width: 100%; height: 32px; }
 .h-now { font-size: 12px; color: #2563eb; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-bottom: 1px solid #f1f5f9; border-radius: 6px; }
 .h-item:hover { background: #f8fafc; }
 .h-item.current { background: #eff6ff; }
-.h-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 12px; }
-.h-play:hover { border-color: #2563eb; }
 .h-main { flex: 1; min-width: 0; }
 .h-name { font-size: 13px; font-weight: 600; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h-name.untitled { font-weight: 400; color: #64748b; }
@@ -94,3 +91,4 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
     #historyPane { position: static; max-height: 380px; }
 }
 .edit-banner .banner-actions { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }
+.h-item { cursor: pointer; }

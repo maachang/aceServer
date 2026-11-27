@@ -20,7 +20,7 @@
             <div class="h-title">🕘 この音楽の履歴</div>
             <div class="h-player">
                 <div id="histNow" class="h-now"></div>
-                <audio id="histAudio" controls></audio>
+                <audio id="histAudio" controls preload="metadata"></audio>
                 <label class="check-row"><input type="checkbox" id="histLoop"> 🔁 ループ再生</label>
             </div>
         </div>
@@ -216,6 +216,8 @@
             loopMode.checked = loopAll;
             baseCaption = rest.join(', ');
             refreshChips();
+            // すでに選択条件(チップ・ループ)がある場合は、「スタイル・楽器を選んで追加」を開いた状態にする
+            if (selectedTags.length > 0 || loopMode.checked) pickerBox.open = true;
         }
         // 生成に使うキャプション = キャプション欄の文字 + 選んだチップ + ループ向け (キャプション欄にすでにあるタグは重複させない)
         function buildCaption() {
@@ -473,7 +475,7 @@
                 musicId = st.data.id;
                 parentId = st.data.id;
                 setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
-                loadHistory();
+                loadHistory().then(() => selectSong(st.data.id));   // 生成した曲を上のプレイヤーに入れる
                 showToast('楽曲を生成しました', 'success');
                 return true;
             }, {
@@ -513,10 +515,8 @@
             'songModal', 'songModalBox', 'confirmModal', 'confirmOk', 'confirmCancel');
 
         function historyItem(s) {
-            const playing = playingId === s.id && !histAudio.paused;
             return html`
-            <div class="h-item ${playingId === s.id ? 'current' : ''}" data-id="${s.id}">
-                <button class="h-play" data-action="play" data-id="${s.id}" title="再生 / 一時停止">${playing ? '⏸' : '▶'}</button>
+            <div class="h-item ${playingId === s.id ? 'current' : ''}" data-id="${s.id}" title="クリックで上のプレイヤーに入れます">
                 <div class="h-main">
                     <div class="h-name ${s.title ? '' : 'untitled'}" data-action="rename" data-id="${s.id}" title="クリックで名前を変更">${s.title || s.idea || s.caption}</div>
                     <div class="h-meta">
@@ -526,7 +526,6 @@
                     </div>
                 </div>
                 <div class="h-btns">
-                    <button class="btn btn-primary btn-sm" data-action="load-form" data-id="${s.id}" title="編集して作り直す">✏️</button>
                     <button class="btn btn-secondary btn-sm" data-action="detail" data-id="${s.id}" title="詳細・メモ・改善案">📄</button>
                     ${s.id === historyItems[0].id && historyItems.length > 1
                         ? raw(html`<button class="btn btn-danger btn-sm" disabled title="最初の曲は、一覧から音楽ごと削除してください">🗑</button>`)
@@ -561,33 +560,53 @@
                 historyItems.forEach(x => { songsById[x.id] = x; });
                 renderHistory();
                 historyNote.textContent = `${historyItems.length} 件（新しい順）`;
+                // 上のプレイヤーには、選んでいた曲 → 編集中の版 → 最新の版、の順で入れておく (鳴らさない)
+                if (!historyItems.length) {
+                    histAudio.pause(); histAudio.removeAttribute('src'); histNow.textContent = ''; playingId = 0;
+                } else if (!songsById[playingId]) {
+                    selectSong(songsById[parentId] ? parentId : historyItems[historyItems.length - 1].id);
+                }
             } catch (e) {
                 showToast('履歴の取得に失敗しました: ' + e.message, 'error');
             }
         }
 
-        // 直接再生 (共有の audio 要素を使う)
+        // 再生は上のプレイヤー(共有の audio 要素)だけで行う。履歴の行をクリックすると、その版が上のプレイヤーに入る
         function updatePlayState() {
             historyList.querySelectorAll('.h-item').forEach(it => {
                 const isNow = Number(it.dataset.id) === playingId;
                 it.classList.toggle('current', isNow);
-                it.querySelector('.h-play').textContent = (isNow && !histAudio.paused) ? '⏸' : '▶';
             });
         }
         on($('histLoop'), 'change', () => { histAudio.loop = $('histLoop').checked; });
+        // 再生に失敗したときは、理由を画面に出す (黙って失敗しない)
+        const MEDIA_ERRORS = { 1: '読み込みが中断されました', 2: 'ネットワークのエラー', 3: '音声を再生できません(データの形式・破損)', 4: '音声が見つからないか、対応していない形式です' };
+        function playFailed(err) {
+            if (err && err.name === 'AbortError') return;   // 別の曲に切り替えたときなどの中断は無視
+            showToast('再生できませんでした: ' + (err && err.name === 'NotAllowedError' ? 'ブラウザが自動再生を許可していません (もう一度 ▶ を押してください)' : ((err && err.message) || err)), 'error');
+        }
+        histAudio.addEventListener('error', () => {
+            const e = histAudio.error;
+            if (!e || !histAudio.getAttribute('src')) return;
+            showToast('再生できませんでした: ' + (MEDIA_ERRORS[e.code] || '不明なエラー') + (e.message ? ` (${e.message})` : ''), 'error');
+            updatePlayState();
+        });
         ['play', 'pause', 'ended'].forEach(ev => histAudio.addEventListener(ev, updatePlayState));
-        on(historyList, 'click', '[data-action="play"]', (e, el) => {
-            const id = Number(el.dataset.id);
-            if (playingId === id) {
-                if (histAudio.paused) histAudio.play(); else histAudio.pause();
-                return;
-            }
+        // 上のプレイヤーに曲を入れる (再生中だったら、切り替えた曲もそのまま再生する。そうでなければ鳴らさない)
+        function selectSong(id) {
             const s = songsById[id];
+            if (!s) return;
+            const wasPlaying = !histAudio.paused;
             playingId = id;
             histNow.textContent = '♪ ' + (s.title || s.idea || s.caption);
             histAudio.src = '/api/songFile?id=' + id;
-            histAudio.play().catch(() => {});
+            if (wasPlaying) histAudio.play().catch(playFailed);
             updatePlayState();
+        }
+        // 履歴の行 (名前・ボタン以外) をクリック → 上のプレイヤーに入れる
+        on(historyList, 'click', '.h-item', (e, el) => {
+            if (e.target.closest('[data-action="rename"], button, input')) return;
+            selectSong(Number(el.dataset.id));
         });
 
         // 履歴の名前をその場で書き換え (Enter / フォーカスを外すと保存、Esc で取り消し)
@@ -630,7 +649,6 @@
             });
         });
 
-        on(historyList, 'click', '[data-action="load-form"]', (e, el) => loadForEdit(Number(el.dataset.id)));
         on(historyList, 'click', '[data-action="detail"]', (e, el) => openModal(Number(el.dataset.id)));
         on(historyList, 'click', '[data-action="del"]', (e, el) => deleteSong(Number(el.dataset.id)));
 
@@ -664,6 +682,7 @@
             try {
                 musicId = id;
                 await loadHistory();
+                selectSong(id);   // 開いた版を上のプレイヤーに入れる
                 const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
                 songsById[id] = s;
                 parentId = s.id;
@@ -739,7 +758,6 @@
                 <div class="detail-section" id="reviewArea"></div>
 
                 <div class="actions" style="margin-top:18px">
-                    <button class="btn btn-primary" data-action="load-edit" data-id="${s.id}">✏️ 編集して作り直す</button>
                     <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
                     <button class="btn btn-secondary btn-sm" data-action="review" data-id="${s.id}">💡 改善案</button>
                     <button class="btn btn-danger btn-sm" style="margin-left:auto" data-action="delete" data-id="${s.id}">🗑 削除</button>
@@ -862,7 +880,6 @@
                     <div class="preview-box">
                         <div class="hint">修正キャプション案</div>
                         <div class="preview-text">${r.suggested_caption}</div>
-                        <button class="btn btn-primary btn-sm" data-action="redo" data-id="${id}">この案で編集して作り直す</button>
                     </div>`;
                 area.dataset.caption = r.suggested_caption;
             } catch (err) {
@@ -871,19 +888,6 @@
             } finally {
                 el.disabled = false;
             }
-        });
-        // 改善案のキャプションを入力欄に反映して編集モードへ
-        on(songModalBox, 'click', '[data-action="redo"]', async (e, el) => {
-            const cap = $('reviewArea').dataset.caption || '';
-            closeModal();
-            await loadForEdit(Number(el.dataset.id));
-            if (cap) applySavedCaption(cap);
-        });
-        // 詳細ダイアログの「編集して作り直す」
-        on(songModalBox, 'click', '[data-action="load-edit"]', (e, el) => {
-            const id = Number(el.dataset.id);
-            closeModal();
-            loadForEdit(id);
         });
 
 
