@@ -65,3 +65,31 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 9999px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
 .chip:hover { border-color: #2563eb; }
 .chip.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+
+/* ---- 生成画面: 左に履歴・右に編集 ---- */
+.workspace { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; max-width: 1400px; margin: 0 auto; padding: 16px; align-items: start; }
+.workspace .container.narrow { max-width: none; margin: 0; padding: 0; }
+#historyPane { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
+.h-head { display: flex; flex-direction: column; gap: 6px; position: sticky; top: -10px; background: #fff; padding: 2px 0 8px; z-index: 1; }
+.h-title { font-weight: 700; font-size: 14px; }
+.h-head input[type=text] { width: 100%; box-sizing: border-box; }
+.h-player audio { width: 100%; height: 32px; }
+.h-now { font-size: 12px; color: #2563eb; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-bottom: 1px solid #f1f5f9; border-radius: 6px; }
+.h-item:hover { background: #f8fafc; }
+.h-item.current { background: #eff6ff; }
+.h-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-size: 12px; }
+.h-play:hover { border-color: #2563eb; }
+.h-main { flex: 1; min-width: 0; }
+.h-name { font-size: 13px; font-weight: 600; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-name.untitled { font-weight: 400; color: #64748b; }
+.h-name:hover { text-decoration: underline dotted; }
+.h-rename { width: 100%; box-sizing: border-box; font-size: 13px; padding: 2px 4px; }
+.h-meta { font-size: 11px; color: #94a3b8; display: flex; gap: 6px; }
+.h-btns { flex: none; display: flex; gap: 3px; }
+.h-btns .btn-sm { padding: 2px 6px; }
+#historyPager { margin-top: 8px; font-size: 12px; }
+@media (max-width: 900px) {
+    .workspace { grid-template-columns: 1fr; }
+    #historyPane { position: static; max-height: 380px; }
+}

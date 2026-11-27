@@ -7,16 +7,15 @@
     'use strict';
 
     const NAV_ITEMS = [
-        { key: 'generate', href: '/generate.html', text: '➕ 新規作成', btnClass: 'btn-primary' },
-        { key: 'models', href: '/models.html', text: '🤖 LLM設定', btnClass: 'btn-secondary' },
-        { key: 'menu', href: '/menu.html', text: '一覧へ戻る', btnClass: 'btn-secondary' }
+        { key: 'generate', href: '/generate.html', text: '🎼 楽曲生成', btnClass: 'btn-primary' },
+        { key: 'models', href: '/models.html', text: '🤖 LLM設定', btnClass: 'btn-secondary' }
     ];
 
     /**
      * 一覧へ戻るリンクの href
      */
     function getMenuHref() {
-        return '/menu.html';
+        return '/generate.html';
     }
 
     /**
@@ -38,12 +37,11 @@
         if (!currentPage) {
             if (pathname.includes('generate.html')) currentPage = 'generate';
             else if (pathname.includes('models.html')) currentPage = 'models';
-            else currentPage = 'menu';
+            else currentPage = 'generate';
         }
 
         const subTitle = options.subTitle !== undefined ? options.subTitle : (
-            currentPage === 'menu' ? '楽曲一覧' :
-            currentPage === 'generate' ? '新規楽曲生成' :
+            currentPage === 'generate' ? '楽曲生成' :
             currentPage === 'models' ? '🤖 LLM アシスト・翻訳設定' : ''
         );
 
@@ -53,7 +51,6 @@
         // menu.htmlでは「一覧へ戻る」は不要
         const menuHref = getMenuHref(currentPage);
         const actions = NAV_ITEMS.filter(item => {
-            if (currentPage === 'menu' && item.key === 'menu') return false;
             return true;
         }).map(item => {
             if (item.key === 'menu') {
