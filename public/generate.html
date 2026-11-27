@@ -9,6 +9,7 @@
     <script src="/jhtml.browser.js"></script>
     <script src="/js/header.js"></script>
     <script src="/js/toast.js"></script>
+    <script src="/js/styleTags.js"></script>
 </head>
 <body>
     <header data-current-page="generate" data-sub-title="新規楽曲生成"></header>
@@ -42,6 +43,11 @@
                     <button class="btn btn-secondary btn-sm" id="btnTranslate">🌐 英語に変換</button>
                     <span class="warn-text" id="jaWarn" style="display:none">日本語が含まれています。英語に変換すると意図が伝わりやすくなります</span>
                 </div>
+                <details class="style-picker">
+                    <summary>🎛 スタイル・楽器を選んで追加</summary>
+                    <div class="hint">クリックで英語タグがキャプションに追加されます（もう一度クリックで外れます）。</div>
+                    <div id="stylePicker"></div>
+                </details>
                 <div class="preview-box" id="translatePreview" style="display:none">
                     <div class="hint">変換結果のプレビュー</div>
                     <div class="preview-text" id="translateText"></div>
@@ -97,7 +103,7 @@
     </div>
 
     <script>
-        const { html, raw, refs, on, api, form, show, hide, poll, storage, query, format } = jhtml;
+        const { html, raw, refs, on, api, form, show, hide, poll, storage, query, format, $ } = jhtml;
         const {
             idea, assistNote, btnAssist, caption, lyrics, instrumental, duration, vocal_language, jaWarn,
             btnTranslate, translatePreview, translateText, btnAdopt, btnDiscard,
@@ -124,7 +130,28 @@
         }
 
         // キャプションに日本語が含まれる間は英語化を促す
+        // ---- スタイル・楽器の選択 (キャプションのカンマ区切りタグを追加/削除) ----
+        const stylePicker = $('stylePicker');
+        const capTags = () => caption.value.split(',').map(t => t.trim()).filter(Boolean);
+        stylePicker.innerHTML = window.STYLE_TAG_GROUPS.map(g => html`
+            <div class="style-group"><div class="style-group-name">${g.name}</div><div class="chips">
+                ${raw(g.items.map(([label, tag]) => html`<button type="button" class="chip" data-tag="${tag}" title="${tag}">${label}</button>`).join(''))}
+            </div></div>`).join('');
+        function refreshChips() {
+            const have = capTags().map(t => t.toLowerCase());
+            stylePicker.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', have.includes(c.dataset.tag.toLowerCase())));
+        }
+        on(stylePicker, 'click', '.chip', (e, el) => {
+            const tag = el.dataset.tag;
+            const tags = capTags();
+            const i = tags.findIndex(t => t.toLowerCase() === tag.toLowerCase());
+            if (i >= 0) tags.splice(i, 1); else tags.push(tag);
+            caption.value = tags.join(', ');
+            updateJaWarn();
+        });
+
         function updateJaWarn() {
+            refreshChips();
             (JA_RE.test(caption.value) ? show : hide)(jaWarn, 'inline');
         }
         on(caption, 'input', updateJaWarn);

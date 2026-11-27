@@ -55,3 +55,13 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .confirm-card { max-width: 420px; width: 90%; padding: 20px 22px; }
 .confirm-card h4 { margin: 0 0 8px; font-size: 16px; }
 .confirm-card p { margin: 0 0 8px; font-size: 13px; word-break: break-word; }
+
+/* スタイル・楽器の選択 */
+.style-picker { margin-top: 8px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; background: #f8fafc; }
+.style-picker summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.style-group { margin-top: 10px; }
+.style-group-name { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 9999px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
+.chip:hover { border-color: #2563eb; }
+.chip.active { background: #2563eb; border-color: #2563eb; color: #fff; }
