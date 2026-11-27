@@ -78,10 +78,8 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .h-item:hover { background: #f8fafc; }
 .h-item.current { background: #eff6ff; }
 .h-main { flex: 1; min-width: 0; }
-.h-name { font-size: 13px; font-weight: 600; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h-name.untitled { font-weight: 400; color: #64748b; }
-.h-name:hover { text-decoration: underline dotted; }
-.h-rename { width: 100%; box-sizing: border-box; font-size: 13px; padding: 2px 4px; }
 .h-meta { font-size: 11px; color: #94a3b8; display: flex; gap: 6px; }
 .h-btns { flex: none; display: flex; gap: 3px; }
 .h-btns .btn-sm { padding: 2px 6px; }

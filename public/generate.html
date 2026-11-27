@@ -518,7 +518,7 @@
             return html`
             <div class="h-item ${playingId === s.id ? 'current' : ''}" data-id="${s.id}" title="クリックで上のプレイヤーに入れます">
                 <div class="h-main">
-                    <div class="h-name ${s.title ? '' : 'untitled'}" data-action="rename" data-id="${s.id}" title="クリックで名前を変更">${s.title || s.idea || s.caption}</div>
+                    <div class="h-name ${s.title ? '' : 'untitled'}" data-id="${s.id}">${s.title || s.idea || s.caption}</div>
                     <div class="h-meta">
                         <span>${fmtDate(s.created_at)}</span>
                         ${s.memo ? raw(html`<span title="${s.memo}">📝</span>`) : ''}
@@ -603,50 +603,10 @@
             if (wasPlaying) histAudio.play().catch(playFailed);
             updatePlayState();
         }
-        // 履歴の行 (名前・ボタン以外) をクリック → 上のプレイヤーに入れる
+        // 履歴の行 (ボタン以外) をクリック → 上のプレイヤーに入れる
         on(historyList, 'click', '.h-item', (e, el) => {
-            if (e.target.closest('[data-action="rename"], button, input')) return;
+            if (e.target.closest('button, input')) return;
             selectSong(Number(el.dataset.id));
-        });
-
-        // 履歴の名前をその場で書き換え (Enter / フォーカスを外すと保存、Esc で取り消し)
-        on(historyList, 'click', '[data-action="rename"]', (e, el) => {
-            if (el.querySelector('input')) return;
-            const id = Number(el.dataset.id);
-            const s = songsById[id];
-            const input = document.createElement('input');
-            input.type = 'text';
-            input.maxLength = 100;
-            input.className = 'h-rename';
-            input.placeholder = '曲の名前';
-            input.value = s.title || '';
-            el.textContent = '';
-            el.appendChild(input);
-            input.focus();
-            input.select();
-            let done = false;
-            const finish = async (save) => {
-                if (done) return;
-                done = true;
-                if (save && input.value.trim() !== (s.title || '')) {
-                    try {
-                        const r = await api.post('/api/songs', { action: 'updateTitle', id, title: input.value });
-                        songsById[id] = r.data;
-                        const i = historyItems.findIndex(x => x.id === id);
-                        if (i >= 0) historyItems[i] = r.data;
-                        if (playingId === id) histNow.textContent = '♪ ' + (r.data.title || r.data.idea || r.data.caption);
-                        showToast('名前を保存しました', 'success');
-                    } catch (err) {
-                        showToast('名前の保存に失敗しました: ' + err.message, 'error');
-                    }
-                }
-                renderHistory();
-            };
-            input.addEventListener('blur', () => finish(true));
-            input.addEventListener('keydown', (ev) => {
-                if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
-                else if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); }
-            });
         });
 
         on(historyList, 'click', '[data-action="detail"]', (e, el) => openModal(Number(el.dataset.id)));
