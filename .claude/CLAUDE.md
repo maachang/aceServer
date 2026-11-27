@@ -300,7 +300,10 @@ maachang の `*.mt.js` / `*.mt.html` (JHTML) / `filter.mt.js` 内では以下の
 
 # 未対応・残課題(随時更新)
 
-- 画面はブラウザで操作確認済み（アシスト・英語変換のプレビュー・見直し・下書き引き継ぎ・LLM 設定の表示）。ただし LLM は OpenAI 互換のモックサーバーで検証しており、実際の LLM（外部サーバー / OpenAI / ローカル ONNX）での出力品質・JSON 解釈の成功率は未検証。
+- 画面はブラウザで操作確認済み（アシスト・英語変換のプレビュー・見直し・下書き引き継ぎ・LLM 設定の表示）。
+- 外部 LLM（llama.cpp / Qwen3.6-35B-A3B）で、英語変換・アシスト・見直し・アシスト結果での曲生成まで実機確認済み。OpenAI とローカル ONNX（Transformers.js）での出力は未検証。
+- LLM の応答が想定形式から揺れる場合がある（例: 見直しの `advice` を配列で返す）。`lib/songAssist.js` で配列→文字列に対応済みで、プロンプトでも文字列を指定している。他にも揺れが出る可能性がある。
+- プロンプト調整済み（`lib/songAssist.js`）: 長さの提案が 180 秒に偏る問題（イメージ別の目安と、ユーザー指定の長さを優先する指示を追加）、日本語歌詞への中国語の字の混入（日本の字体のみを使う指示を追加）、見直しの具体性。外部 LLM（Qwen3.6-35B-A3B）で 6 パターンの出力を確認済みだが、他の LLM では出力が変わる可能性がある。
 - ローカル ONNX（Transformers.js）の実動作（モデルのダウンロード・常駐化・アシスト実行）が未検証。
 - `bun install` で `Blocked 2 postinstalls` と表示される（onnxruntime 等の postinstall がブロックされている）。ローカル ONNX の実行に影響するか未確認。
 - sdServer 由来の `public/models.html` に元々あった未定義変数の不具合（`orphanCard` / `orphanList`）を aceServer 側では修正済み。sdServer 側の同じ不具合は未修正。
