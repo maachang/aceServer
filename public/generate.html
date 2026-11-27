@@ -37,7 +37,7 @@
         <div class="card assist-card">
             <div class="card-header"><h3 class="card-title">✨ AI アシスト</h3></div>
             <div class="form-group">
-                <label for="idea">作りたい曲のイメージ <span class="hint">(日本語でOK。キャプション・歌詞・長さ・歌唱言語を提案して下の入力欄に反映します)</span></label>
+                <label for="idea">作りたい曲のイメージ <span class="hint">(日本語でOK。「提案を作成」を押さなくても、生成するときに AI が曲のスタイルを考えます)</span></label>
                 <textarea id="idea" rows="3" placeholder="例: 雨の夜に聴きたい、切ないピアノバラード。女性ボーカルで日本語の歌詞"></textarea>
             </div>
             <div class="actions" style="margin-top:0">
@@ -52,31 +52,29 @@
                 <div style="display:flex;gap:8px">
                     <input type="text" id="title" maxlength="100" placeholder="例: 夏の朝のポップス" style="flex:1">
                     <button type="button" class="btn btn-secondary btn-sm" id="btnTitleAssist" title="AI アシストの文章（なければキャプション）から、日本語のタイトルを作ります">✨ AI生成</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnTitleSave" style="display:none" title="この音楽のタイトルを保存します（編集中のみ）">💾 保存</button>
                 </div>
             </div>
             <div class="form-group">
-                <label for="caption">キャプション <span class="hint">(曲のスタイル・雰囲気の説明。英語推奨)</span></label>
-                <textarea id="caption" rows="3" placeholder="upbeat j-pop song, female vocal"></textarea>
-                <div class="actions" style="margin-top:6px">
-                    <button class="btn btn-secondary btn-sm" id="btnTranslate">🌐 英語に変換</button>
-                    <span class="warn-text" id="jaWarn" style="display:none">日本語が含まれています。英語に変換すると意図が伝わりやすくなります</span>
-                </div>
-                <label class="check-row" style="margin-top:8px"><input type="checkbox" id="loopMode"> 🔁 ループ向けにする <span class="hint">(つなぎ目が自然になりやすいタグをキャプションに追加します)</span></label>
+                <label>曲のスタイル <span class="hint">(AI アシストで提案を作るか、下で選びます。英語のキャプションを書く必要はありません)</span></label>
+                <label class="check-row" style="margin-top:8px"><input type="checkbox" id="loopMode"> 🔁 ループ向けにする <span class="hint">(つなぎ目が自然になりやすいタグを、生成するときにキャプションへ追加します)</span></label>
                 <details class="style-picker" id="stylePickerBox">
                     <summary>🎛 スタイル・楽器を選んで追加</summary>
-                    <div class="hint">クリックで英語タグがキャプションに追加されます（もう一度クリックで外れます）。</div>
+                    <div class="hint">クリックでONにしたタグは、生成するときにキャプションへ追加されます（もう一度クリックでOFF）。</div>
                     <div class="actions" style="margin:8px 0">
                         <button type="button" class="btn btn-primary btn-sm" id="btnStyleAssist">✨ AI に提案してもらう</button>
-                        <span class="hint" id="styleAssistNote">今のキャプションや「作りたい曲のイメージ」から、合うスタイル・楽器を選んで、下のチップをONにします</span>
+                        <span class="hint" id="styleAssistNote">「作りたい曲のイメージ」や今の内容から、合うスタイル・楽器を選んで、下のチップをONにします</span>
                     </div>
                     <div id="stylePicker"></div>
                 </details>
-                <div class="preview-box" id="translatePreview" style="display:none">
-                    <div class="hint">変換結果のプレビュー</div>
-                    <div class="preview-text" id="translateText"></div>
-                    <button class="btn btn-primary btn-sm" id="btnAdopt">採用する</button>
-                    <button class="btn btn-secondary btn-sm" id="btnDiscard">破棄</button>
+                <div class="actions" style="margin-top:8px">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnMerged">📄 統合された内容を見る</button>
                 </div>
+                <div class="preview-box" id="mergedBox" style="display:none">
+                    <div class="hint">実際に ace-server へ渡すキャプション（AI アシストの提案 + 選んだスタイル + ループ向け）</div>
+                    <div class="preview-text" id="mergedText"></div>
+                </div>
+            </div>
             </div>
 
             <div class="form-group">
@@ -147,14 +145,13 @@
     <script>
         const { html, raw, refs, on, api, form, show, hide, poll, storage, query, format, $ } = jhtml;
         const {
-            idea, assistNote, btnAssist, caption, lyrics, instrumental, duration, vocal_language, jaWarn,
-            btnTranslate, translatePreview, translateText, btnAdopt, btnDiscard,
+            idea, assistNote, btnAssist, lyrics, instrumental, duration, vocal_language,
+            btnMerged, mergedBox, mergedText,
             btnGenerate, btnCancel, genOverlay, genTimer, genStage, resultCard, editBanner
-        } = refs('idea', 'assistNote', 'btnAssist', 'caption', 'lyrics', 'instrumental', 'duration', 'vocal_language', 'jaWarn',
-            'btnTranslate', 'translatePreview', 'translateText', 'btnAdopt', 'btnDiscard',
+        } = refs('idea', 'assistNote', 'btnAssist', 'lyrics', 'instrumental', 'duration', 'vocal_language',
+            'btnMerged', 'mergedBox', 'mergedText',
             'btnGenerate', 'btnCancel', 'genOverlay', 'genTimer', 'genStage', 'resultCard', 'editBanner');
         const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
-        const JA_RE = /[぀-ゟ゠-ヿ一-龯]/;
         // 歌詞の有無: 歌詞を入力するとチェックが外れて歌詞あり、空欄 or チェックありは歌詞なし([Instrumental])
         function setLyrics(text) {
             const t = (text || '').trim();
@@ -172,47 +169,81 @@
         }
 
         // キャプションに日本語が含まれる間は英語化を促す
-        // ---- ループ向け: キャプションにループ向けタグを追加/削除 (見える形で入るので手で直せる) ----
+        // ---- ループ向け・スタイル/楽器のチップ: キャプション欄は書き換えず、選択の状態だけを持つ ----
+        //   生成するときに「キャプション欄の文字 + 選んだチップのタグ + ループ向けタグ」を結合して使う (buildCaption)
         const LOOP_TAGS = ['seamless loop', 'steady rhythm', 'no intro', 'no fade out'];
         const loopMode = $('loopMode');
-        on(loopMode, 'change', () => {
-            let tags = capTags();
-            if (loopMode.checked) {
-                LOOP_TAGS.forEach(t => { if (!tags.some(x => x.toLowerCase() === t)) tags.push(t); });
-            } else {
-                tags = tags.filter(x => !LOOP_TAGS.includes(x.toLowerCase()));
-            }
-            caption.value = tags.join(', ');
-            updateJaWarn();
-        });
-
-        // ---- スタイル・楽器の選択 (キャプションのカンマ区切りタグを追加/削除) ----
         const stylePicker = $('stylePicker');
-        const pickerBox = $('stylePickerBox');   // チップ全体 (固定のチップ + AI の提案の行)
-        const capTags = () => caption.value.split(',').map(t => t.trim()).filter(Boolean);
+        const pickerBox = $('stylePickerBox');
+        const selectedTags = [];   // ON のチップの英語タグ (選んだ順)
+        // AI の処理(提案を作成 / スタイルの提案)を行ったか。押した = 行った。押していなければ、生成ボタンを押したときに自動で行う。
+        // 「提案を作成」を押した後に AI アシストの入力を編集したら、押していない扱いに戻す
+        let assistDone = false;      // 「✨ 提案を作成」(またはその代わりの読み込み)で、英語のキャプションを作った
+        let assistIdea = '';         // そのときの AI アシストの入力
+        let styleDone = false;       // 「✨ AI に提案してもらう」(スタイル・楽器)を行った
+        let baseCaption = '';   // AI アシストが作った英語のキャプション (画面には出さない。チップ・ループは別に持ち、生成時に結合する)
+        const baseTokens = () => baseCaption.split(',').map(t => t.trim()).filter(Boolean);
+        // チップの英語タグ一覧 (小文字 → チップの表記)
+        const chipByLower = new Map(window.STYLE_TAG_GROUPS.flatMap(g => g.items.map(i => [i[1].toLowerCase(), i[1]])));
         stylePicker.innerHTML = window.STYLE_TAG_GROUPS.map(g => html`
             <div class="style-group"><div class="style-group-name">${g.name}</div><div class="chips">
                 ${raw(g.items.map(([label, tag]) => html`<button type="button" class="chip" data-tag="${tag}" title="${tag}">${label}</button>`).join(''))}
             </div></div>`).join('');
+        const hasSelected = (tag) => selectedTags.some(t => t.toLowerCase() === tag.toLowerCase());
         function refreshChips() {
-            const have = capTags().map(t => t.toLowerCase());
-            // キャプションにループ向けタグが全て入っていれば、ループ向けのチェックも入る (編集で読み込んだ曲にも追従)
-            loopMode.checked = LOOP_TAGS.every(t => have.includes(t));
-            pickerBox.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', have.includes(c.dataset.tag.toLowerCase())));
+            hide(mergedBox);   // 選択が変わったら、統合内容の表示は閉じる (見るときは再度ボタンを押す)
+            pickerBox.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', hasSelected(c.dataset.tag)));
         }
+        function clearSelections() {
+            selectedTags.length = 0;
+            loopMode.checked = false;
+            refreshChips();
+        }
+        // 保存済みのキャプション(結合後の文字)を、基本キャプション + チップ・ループの選択に分け直す。
+        // チップと同じタグはそのチップを ON にし(外せるように)、ループ向けタグが揃っていればループを ON にする
+        function applySavedCaption(text) {
+            clearSelections();
+            const tokens = (text || '').split(',').map(t => t.trim()).filter(Boolean);
+            const lower = tokens.map(t => t.toLowerCase());
+            const loopAll = LOOP_TAGS.every(t => lower.includes(t));
+            const rest = [];
+            tokens.forEach(t => {
+                const k = t.toLowerCase();
+                if (loopAll && LOOP_TAGS.includes(k)) return;
+                if (chipByLower.has(k)) { if (!hasSelected(t)) selectedTags.push(chipByLower.get(k)); return; }
+                rest.push(t);
+            });
+            loopMode.checked = loopAll;
+            baseCaption = rest.join(', ');
+            refreshChips();
+        }
+        // 生成に使うキャプション = キャプション欄の文字 + 選んだチップ + ループ向け (キャプション欄にすでにあるタグは重複させない)
+        function buildCaption() {
+            const parts = baseCaption.trim() ? [baseCaption.trim()] : [];
+            const lower = baseTokens().map(t => t.toLowerCase());
+            const add = (t) => { if (!lower.includes(t.toLowerCase())) { parts.push(t); lower.push(t.toLowerCase()); } };
+            selectedTags.forEach(add);
+            if (loopMode.checked) LOOP_TAGS.forEach(add);
+            return parts.join(', ');
+        }
+        on(loopMode, 'change', () => hide(mergedBox));
+        // 統合された内容を見る (見るだけ。押すたびに今の内容を表示 / もう一度押すと閉じる)
+        on(btnMerged, 'click', () => {
+            if (getComputedStyle(mergedBox).display !== 'none') { hide(mergedBox); return; }
+            mergedText.textContent = buildCaption() || '（まだ何も選ばれていません。AI アシストで提案を作るか、スタイルを選んでください）';
+            show(mergedBox);
+        });
         on(pickerBox, 'click', '.chip', (e, el) => {
             const tag = el.dataset.tag;
-            const tags = capTags();
-            const i = tags.findIndex(t => t.toLowerCase() === tag.toLowerCase());
-            if (i >= 0) tags.splice(i, 1); else tags.push(tag);
-            caption.value = tags.join(', ');
-            updateJaWarn();
+            const i = selectedTags.findIndex(t => t.toLowerCase() === tag.toLowerCase());
+            if (i >= 0) selectedTags.splice(i, 1); else selectedTags.push(tag);
+            refreshChips();
         });
 
         // ---- AI にスタイル・楽器を提案してもらう (チップの中から選び、そのチップを ON にする) ----
         const { btnStyleAssist, styleAssistNote } = refs('btnStyleAssist', 'styleAssistNote');
         on(btnStyleAssist, 'click', async () => {
-            if (!caption.value.trim() && !idea.value.trim()) {
+            if (!buildCaption() && !idea.value.trim()) {
                 showToast('キャプションか、作りたい曲のイメージを入力してください', 'error');
                 return;
             }
@@ -221,16 +252,13 @@
             styleAssistNote.textContent = '⏳ AI が提案を作成中...';
             try {
                 const r = await api.post('/api/styleTags', {
-                    caption: caption.value, idea: idea.value,
+                    caption: buildCaption(), idea: idea.value,
                     instrumental: instrumental.checked || lyrics.value.trim() === ''
                 });
-                // 提案されたチップを ON にする (= キャプションにそのタグを入れる)
-                const tags = capTags();
-                r.tags.forEach(t => {
-                    if (!tags.some(x => x.toLowerCase() === t.toLowerCase())) tags.push(t);
-                });
-                caption.value = tags.join(', ');
-                updateJaWarn();
+                // 提案されたチップを ON にする (キャプション欄は書き換えない)
+                r.tags.forEach(t => { if (!hasSelected(t)) selectedTags.push(t); });
+                styleDone = true;
+                refreshChips();
                 const names = r.tags.map(t => {
                     const c = pickerBox.querySelector(`.chip[data-tag="${t}"]`);
                     return c ? c.textContent : t;
@@ -244,13 +272,10 @@
             }
         });
 
-        function updateJaWarn() {
-            refreshChips();
-            (JA_RE.test(caption.value) ? show : hide)(jaWarn, 'inline');
-        }
-        on(caption, 'input', updateJaWarn);
+        on(idea, 'input', () => {
+            if (idea.value.trim() !== assistIdea) { assistDone = false; styleDone = false; }
+        });
 
-        // ---- ✨ AI アシスト ----
         on(btnAssist, 'click', async () => {
             const text = idea.value.trim();
             if (!text) { showToast('作りたい曲のイメージを入力してください', 'error'); return; }
@@ -258,15 +283,13 @@
             assistNote.textContent = '⏳ LLM が提案を作成中...';
             try {
                 const r = await api.post('/api/assist', { idea: text });
-                form.fill('form', {
-                    caption: r.caption,
-                    duration: r.duration, vocal_language: r.vocal_language
-                });
+                baseCaption = r.caption;   // 英語のキャプションは画面に出さず、裏で保持して生成時に結合する
+                assistDone = true; assistIdea = text;
+                hide(mergedBox);
+                form.fill('form', { duration: r.duration, vocal_language: r.vocal_language });
                 setLyrics(r.lyrics);
-                updateJaWarn();
-                hide(translatePreview);
-                assistNote.textContent = '💬 ' + (r.explanation || '提案を入力欄に反映しました') + '（確認・編集してから生成してください）';
-                showToast('提案を入力欄に反映しました', 'success');
+                assistNote.textContent = '💬 ' + (r.explanation || '提案を反映しました') + '（歌詞・長さ・歌唱言語を確認してから生成してください）';
+                showToast('提案を反映しました', 'success');
             } catch (e) {
                 assistNote.textContent = '';
                 showToast('アシストに失敗しました: ' + errorText(e), 'error');
@@ -275,43 +298,17 @@
             }
         });
 
-        // ---- 🌐 英語に変換 (プレビュー → 採用) ----
-        on(btnTranslate, 'click', async () => {
-            const text = caption.value.trim();
-            if (!text) { showToast('キャプションを入力してください', 'error'); return; }
-            btnTranslate.disabled = true;
-            try {
-                const r = await api.post('/api/translate', { text });
-                if (!r.changed) {
-                    showToast(r.hasJapanese ? '変換結果を取得できませんでした' : '日本語が含まれていないため変換不要です', 'success');
-                    return;
-                }
-                translateText.textContent = r.translatedText;
-                show(translatePreview);
-            } catch (e) {
-                showToast('変換に失敗しました: ' + errorText(e), 'error');
-            } finally {
-                btnTranslate.disabled = false;
-            }
-        });
-        on(btnAdopt, 'click', () => {
-            caption.value = translateText.textContent;
-            hide(translatePreview);
-            updateJaWarn();
-        });
-        on(btnDiscard, 'click', () => hide(translatePreview));
-
         // ---- タイトルの AI 生成 (AI アシストの文章があればそれを、なければキャプションを元に日本語で) ----
         const btnTitleAssist = $('btnTitleAssist');
         on(btnTitleAssist, 'click', async () => {
-            if (!idea.value.trim() && !caption.value.trim()) {
+            if (!idea.value.trim() && !buildCaption()) {
                 showToast('作りたい曲のイメージか、キャプションを入力してください', 'error');
                 return;
             }
             btnTitleAssist.disabled = true;
             btnTitleAssist.textContent = '⏳ 作成中...';
             try {
-                const r = await api.post('/api/titleAssist', { idea: idea.value, caption: caption.value });
+                const r = await api.post('/api/titleAssist', { idea: idea.value, caption: buildCaption() });
                 $('title').value = r.title;
                 showToast(`タイトルを作りました（${r.source === 'idea' ? 'AI アシストの文章' : 'キャプション'}から）`, 'success');
             } catch (e) {
@@ -319,6 +316,34 @@
             } finally {
                 btnTitleAssist.disabled = false;
                 btnTitleAssist.textContent = '✨ AI生成';
+            }
+        });
+
+        // ---- タイトルの保存 (編集中 = すでにある音楽を開いているときだけ。その音楽の名前として直接保存する) ----
+        const btnTitleSave = $('btnTitleSave');
+        const rootSongId = () => historyItems.length ? historyItems[0].id : 0;   // 音楽の最初の曲 (一覧の見出しに使われる)
+        function updateTitleSaveBtn() { (parentId && rootSongId() ? show : hide)(btnTitleSave, 'inline-flex'); }
+        // 変更があれば保存する (生成時にも使う)
+        async function saveMusicTitle() {
+            const id = rootSongId();
+            if (!id) return;
+            const title = $('title').value.trim();
+            if (title === ((songsById[id] && songsById[id].title) || '')) return;
+            const r = await api.post('/api/songs', { action: 'updateTitle', id, title });
+            songsById[id] = r.data;
+            const i = historyItems.findIndex(x => x.id === id);
+            if (i >= 0) historyItems[i] = r.data;
+            renderHistory();
+        }
+        on(btnTitleSave, 'click', async () => {
+            btnTitleSave.disabled = true;
+            try {
+                await saveMusicTitle();
+                showToast('タイトルを保存しました', 'success');
+            } catch (e) {
+                showToast('タイトルを保存できませんでした: ' + errorText(e), 'error');
+            } finally {
+                btnTitleSave.disabled = false;
             }
         });
 
@@ -358,30 +383,82 @@
         // 結果のプレイヤーのループ再生 (結果カードは作り直されるので委任で受ける)
         on(resultCard, 'change', '#resultLoop', (e, el) => { $('resultAudio').loop = el.checked; });
 
+        // 生成ボタンを押したとき、まだ行っていない AI の処理を自動で行う (行った処理は繰り返さない)
+        let genAborted = false;
+        async function prepareAi() {
+            const text = idea.value.trim();
+            // 1) 英語のキャプション (AI アシスト)。歌詞・長さ・歌唱言語は、画面の入力欄の値をそのまま使う (上書きしない)
+            if (text && !assistDone) {
+                genStage.textContent = 'AI が曲のスタイルを考えています...';
+                const r = await api.post('/api/assist', { idea: text });
+                if (genAborted) return;
+                baseCaption = r.caption;
+                assistDone = true; assistIdea = text;
+            }
+            // 2) スタイル・楽器 (チップ)。失敗しても生成は続ける
+            if (!styleDone && (buildCaption() || text)) {
+                genStage.textContent = 'AI がスタイル・楽器を選んでいます...';
+                try {
+                    const r = await api.post('/api/styleTags', {
+                        caption: buildCaption(), idea: idea.value,
+                        instrumental: instrumental.checked || lyrics.value.trim() === ''
+                    });
+                    if (genAborted) return;
+                    r.tags.forEach(t => { if (!hasSelected(t)) selectedTags.push(t); });
+                    styleDone = true;
+                    refreshChips();
+                } catch (e) {
+                    if (!genAborted) showToast('スタイルの提案はできませんでした（そのまま生成します）: ' + errorText(e), 'error');
+                }
+            }
+        }
+
         on(btnGenerate, 'click', async () => {
+            genAborted = false;
+            currentTaskId = '';
+            hide(resultCard);
+            setRunning(true);   // 生成中ダイアログ (AI の処理中も表示する)
+            try {
+                await prepareAi();
+            } catch (e) {
+                setRunning(false);
+                showToast('AI アシストに失敗しました: ' + errorText(e), 'error');
+                return;
+            }
+            if (genAborted) return;
             const data = form('form');
-            data.caption = (data.caption || '').trim();
+            data.caption = buildCaption();   // AI アシストの提案 + 選んだチップ + ループ向け
             data.title = (data.title || '').trim();
             data.idea = idea.value.trim();   // AI アシストに入れた文章も保存する (一覧の見出し・編集時の復元用)
-            if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
+            if (!data.caption) { setRunning(false); showToast('AI アシストの欄に作りたい曲のイメージを入れるか、スタイルを選んでください', 'error'); return; }
             // 歌詞なし: チェックあり or 歌詞が空欄 → [Instrumental]
             const noLyrics = instrumental.checked || (lyrics.value || '').trim() === '';
             data.lyrics = noLyrics ? '[Instrumental]' : lyrics.value;
             delete data.instrumental;
             data.duration = data.duration || 0;
             data.seed = data.seed === null ? -1 : data.seed;
-            if (parentId) data.parent_id = parentId;
+            if (parentId) {
+                data.parent_id = parentId;
+                try {
+                    await saveMusicTitle();   // 生成するときもタイトルを保存する
+                } catch (e) {
+                    setRunning(false);
+                    showToast('タイトルを保存できませんでした: ' + errorText(e), 'error');
+                    return;
+                }
+                data.title = '';   // 新しい版は名前を持たない (音楽の名前は最初の曲のタイトル)
+            }
 
-            hide(resultCard);
+            if (genAborted) return;
             try {
                 const res = await api.post('/api/generate', data);
                 currentTaskId = res.taskId;
             } catch (e) {
+                setRunning(false);
                 showToast('生成を開始できませんでした: ' + errorText(e), 'error');
                 return;
             }
 
-            setRunning(true);
             stopPoll = poll(async () => {
                 const st = await api.get('/api/generate?taskId=' + encodeURIComponent(currentTaskId));
                 if (st.status === 'failed') throw new Error(st.error || '楽曲生成に失敗しました');
@@ -410,8 +487,9 @@
         });
 
         on(btnCancel, 'click', async () => {
+            genAborted = true;   // AI の処理中にキャンセルした場合は、そのあとの生成を始めない
             try {
-                await api.post('/api/generate', { action: 'cancel', taskId: currentTaskId });
+                if (currentTaskId) await api.post('/api/generate', { action: 'cancel', taskId: currentTaskId });
             } catch (e) {}
             if (stopPoll) stopPoll();
             setRunning(false);
@@ -455,6 +533,7 @@
         }
 
         function renderHistory() {
+            if (typeof updateTitleSaveBtn === 'function') updateTitleSaveBtn();
             // 履歴が0件のときは、左側は何も表示しない (レイアウトが変わらないよう、場所だけ確保したまま隠す)
             $('historyPane').style.visibility = historyItems.length === 0 ? 'hidden' : '';
             historyList.innerHTML = historyItems.length
@@ -558,15 +637,17 @@
             musicId = 0;
             loadHistory();
             idea.value = '';
-            form.fill('form', { title: '', caption: '', vocal_language: '', duration: 0, seed: -1 });
+            assistDone = false; assistIdea = ''; styleDone = false;
+            applySavedCaption('');
+            form.fill('form', { title: '', vocal_language: '', duration: 0, seed: -1 });
             setLyrics('');
             hide(editBanner);
             hide(resultCard);
-            updateJaWarn();
         });
 
         // 編集バナー (メッセージ + 一覧へ戻る / 編集をやめる)
         function setBanner(msgHtml) {
+            updateTitleSaveBtn();
             editBanner.innerHTML = msgHtml + `
                 <span class="banner-actions">
                     <a class="btn btn-secondary btn-sm" href="/menu.html">📋 一覧へ戻る</a>
@@ -586,16 +667,16 @@
                 // 歌詞は、自動生成された歌詞も含めて編集できるよう最終歌詞を優先。シードはランダムに戻す
                 idea.value = s.idea || '';   // AI アシストに入れた文章を戻す
                 form.fill('form', {
-                    title: '',
-                    caption: s.caption,
                     vocal_language: s.vocal_language || '',
                     duration: s.duration || 0,
                     seed: -1
                 });
+                assistDone = true; assistIdea = (s.idea || '').trim(); styleDone = true;   // 保存済みの曲は、AI の処理を行った扱い (入力を編集したら、行っていない扱いに戻る)
+                applySavedCaption(s.caption);   // 保存済みのキャプションを、基本キャプション + チップ・ループの選択に分ける
+                $('title').value = (rootSongId() && songsById[rootSongId()].title) || '';   // この音楽の今のタイトル
                 setLyrics(s.generated_lyrics || s.lyrics || '');
                 setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.idea || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
                 hide(resultCard);
-                updateJaWarn();
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             } catch (e) {
                 showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
@@ -717,6 +798,7 @@
                 if (parentId && !songsById[parentId]) {
                     if (historyItems.length) parentId = historyItems[historyItems.length - 1].id;
                     else { parentId = null; hide(editBanner); }
+                    updateTitleSaveBtn();
                 }
             } catch (err) {
                 showToast('削除に失敗しました: ' + err.message, 'error');
@@ -792,7 +874,7 @@
             const cap = $('reviewArea').dataset.caption || '';
             closeModal();
             await loadForEdit(Number(el.dataset.id));
-            if (cap) { caption.value = cap; updateJaWarn(); }
+            if (cap) applySavedCaption(cap);
         });
         // 詳細ダイアログの「編集して作り直す」
         on(songModalBox, 'click', '[data-action="load-edit"]', (e, el) => {
@@ -812,13 +894,13 @@
             if (draft) {
                 storage.session.remove('aceDraft');
                 const fill = {};
-                ['caption', 'vocal_language', 'duration'].forEach(k => {
+                if (draft.caption) applySavedCaption(draft.caption);
+                ['vocal_language', 'duration'].forEach(k => {
                     if (draft[k] !== undefined && draft[k] !== '') fill[k] = draft[k];
                 });
                 form.fill('form', fill);
                 if (draft.lyrics !== undefined && draft.lyrics !== '') setLyrics(draft.lyrics);
             }
-            updateJaWarn();
         })();
     </script>
 </body>
