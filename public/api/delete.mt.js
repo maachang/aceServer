@@ -24,15 +24,11 @@ exports.handler = async function() {
             return { success: true, count, message: `削除しました (${count} 件)` };
         }
         const r = songModel.delete(id);
-        if (r === 'root_has_versions') {
-            $response.status(400);
-            return { success: false, error: '最初の曲は、編集して作った履歴があるため単独では削除できません。一覧から音楽ごと削除してください' };
-        }
         if (!r) {
             $response.status(404);
             return { success: false, error: '楽曲が見つかりませんでした' };
         }
-        return { success: true, message: '削除しました' };
+        return { success: true, message: '削除しました', new_root_id: r.newRootId };
     } catch (e) {
         $response.status(500);
         return { success: false, error: e.message };

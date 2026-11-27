@@ -544,9 +544,7 @@
                 </div>
                 <div class="h-btns">
                     <button class="btn btn-secondary btn-sm" data-action="detail" data-id="${s.id}" title="詳細・メモ・改善案">📄</button>
-                    ${s.id === historyItems[0].id && historyItems.length > 1
-                        ? raw(html`<button class="btn btn-danger btn-sm" disabled title="最初の曲は、一覧から音楽ごと削除してください">🗑</button>`)
-                        : raw(html`<button class="btn btn-danger btn-sm" data-action="del" data-id="${s.id}" title="削除">🗑</button>`)}
+                    <button class="btn btn-danger btn-sm" data-action="del" data-id="${s.id}" title="削除">🗑</button>
                 </div>
             </div>`;
         }
@@ -652,6 +650,7 @@
         on(editBanner, 'click', '[data-action="exit-edit"]', () => {
             parentId = null;
             musicId = 0;
+            query.remove('id');   // 再読み込みしても、編集をやめた音楽を開き直さない
             loadHistory();
             idea.value = '';
             assistDone = false; assistIdea = ''; styleDone = false;
@@ -685,7 +684,18 @@
                 fillFromSong(s);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             } catch (e) {
-                showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
+                if (e.status === 404 || /見つかりません/.test(e.message || '')) {
+                    // 開こうとした曲が、すでに削除されている → 新規作成の画面にする
+                    query.remove('id');
+                    parentId = null;
+                    musicId = 0;
+                    historyItems = []; songsById = {};
+                    renderHistory();
+                    hide(editBanner);
+                    showToast('この曲は削除されています。新規作成の画面を表示します', 'warning');
+                } else {
+                    showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
+                }
             }
         }
         // 曲の内容を右の入力欄に入れる (一覧の「編集」と、左の履歴の行クリックで共通)
@@ -826,8 +836,16 @@
             const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
             if (!(await confirmDelete(s))) return;
             try {
-                await api.post('/api/delete', { id });
+                const dr = await api.post('/api/delete', { id });
                 showToast('削除しました', 'success');
+                // 最初の曲を消したときは、引き継いだ版が新しい最初の曲になる (履歴の取得に使う ID も切り替える)
+                if (dr.new_root_id && musicId === id) musicId = dr.new_root_id;
+                // 履歴の取得に使う番号が、消した曲のままだと履歴が空になる → 残っている曲の番号に切り替える
+                if (musicId === id) {
+                    const rest = historyItems.find(x => x.id !== id);
+                    musicId = rest ? rest.id : 0;
+                }
+                if (parentId === id && dr.new_root_id) parentId = dr.new_root_id;
                 if (currentId === id) closeModal();
                 if (playingId === id) { histAudio.pause(); histAudio.removeAttribute('src'); histNow.textContent = ''; playingId = 0; }
                 await loadHistory();
@@ -837,6 +855,8 @@
                     else { parentId = null; hide(editBanner); }
                     updateTitleSaveBtn();
                 }
+                // アドレスの id も、残っている曲に合わせる (再読み込みしても、削除済みの曲を開かない)。残りがなければ外す
+                query.set('id', parentId || (historyItems.length ? historyItems[historyItems.length - 1].id : ''));
             } catch (err) {
                 showToast('削除に失敗しました: ' + err.message, 'error');
             }
