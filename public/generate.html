@@ -14,18 +14,17 @@
 <body>
     <header data-current-page="generate" data-sub-title="楽曲生成"></header>
     <div class="workspace">
-    <!-- 左: 履歴 (検索・直接再生・名前のその場変更・編集・削除) -->
+    <!-- 左: 開いている音楽の履歴 (一覧には出さない。直接再生・名前のその場変更・編集・削除) -->
     <aside id="historyPane">
         <div class="h-head">
-            <div class="h-title">🕘 履歴</div>
-            <input type="text" id="historyKeyword" placeholder="タイトル・キャプション・歌詞・メモで検索 (Enter)">
+            <div class="h-title">🕘 この音楽の履歴</div>
             <div class="h-player">
                 <div id="histNow" class="h-now"></div>
                 <audio id="histAudio" controls></audio>
             </div>
         </div>
         <div id="historyList"></div>
-        <div class="pager" id="historyPager"></div>
+        <div class="hint" id="historyNote"></div>
     </aside>
 
     <main class="container narrow" id="editPane">
@@ -126,7 +125,7 @@
     <!-- 削除確認ダイアログ -->
     <div id="confirmModal" class="modal-backdrop" style="z-index:1100">
         <div class="modal-card confirm-card">
-            <h4>🗑 楽曲を削除しますか？</h4>
+            <h4>🗑 この履歴を削除しますか？</h4>
             <p id="confirmText"></p>
             <p class="hint">削除すると音声ファイルも消え、元に戻せません。</p>
             <div class="actions" style="justify-content:flex-end">
@@ -305,6 +304,10 @@
                 }
                 setRunning(false);
                 showResult(st.data);
+                // 生成した曲は、開いている音楽の履歴に加わる (新規作成なら新しい音楽になる)。続けて生成すると同じ音楽の履歴に追加される
+                musicId = st.data.id;
+                parentId = st.data.id;
+                setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
                 loadHistory();
                 showToast('楽曲を生成しました', 'success');
                 return true;
@@ -330,16 +333,15 @@
 
         // ======================= 履歴 (左ペイン) =======================
         const fmtDate = (v) => format.date(v, 'YYYY/MM/DD HH:mm');
-        const LIMIT = 30;
-        let offset = 0;
+        let musicId = 0;         // いま開いている音楽 (その音楽に属する曲の ID。0 = 新規作成中で履歴なし)
         let songsById = {};
         let historyItems = [];
         let currentId = 0;       // 詳細ダイアログで開いている曲
         let playingId = 0;       // 再生中の曲
         const {
-            historyKeyword, historyList, historyPager, histAudio, histNow,
+            historyList, historyNote, histAudio, histNow,
             songModal, songModalBox, confirmModal, confirmOk, confirmCancel
-        } = refs('historyKeyword', 'historyList', 'historyPager', 'histAudio', 'histNow',
+        } = refs('historyList', 'historyNote', 'histAudio', 'histNow',
             'songModal', 'songModalBox', 'confirmModal', 'confirmOk', 'confirmCancel');
 
         function historyItem(s) {
@@ -358,43 +360,40 @@
                 <div class="h-btns">
                     <button class="btn btn-primary btn-sm" data-action="load-form" data-id="${s.id}" title="編集して作り直す">✏️</button>
                     <button class="btn btn-secondary btn-sm" data-action="detail" data-id="${s.id}" title="詳細・メモ・改善案">📄</button>
-                    <button class="btn btn-danger btn-sm" data-action="del" data-id="${s.id}" title="削除">🗑</button>
+                    ${s.id === historyItems[0].id && historyItems.length > 1
+                        ? raw(html`<button class="btn btn-danger btn-sm" disabled title="最初の曲は、一覧から音楽ごと削除してください">🗑</button>`)
+                        : raw(html`<button class="btn btn-danger btn-sm" data-action="del" data-id="${s.id}" title="削除">🗑</button>`)}
                 </div>
             </div>`;
         }
 
         function renderHistory() {
             historyList.innerHTML = historyItems.length
-                ? historyItems.map(historyItem).join('')
+                ? [...historyItems].reverse().map(historyItem).join('')
                 : '<div class="empty">履歴はまだありません</div>';
         }
 
+        // 開いている音楽の履歴 (全ての版) を取得して表示
         async function loadHistory() {
             try {
-                const data = await api.get('/api/songs?' + new URLSearchParams({
-                    keyword: historyKeyword.value, limit: LIMIT, offset
-                }));
-                historyItems = data.items;
+                if (!musicId) {
+                    historyItems = [];
+                } else {
+                    try {
+                        historyItems = (await api.get('/api/songs?music=' + musicId)).items;
+                    } catch (e) {
+                        historyItems = [];   // 全て削除された等
+                        musicId = 0;
+                    }
+                }
                 songsById = {};
                 historyItems.forEach(x => { songsById[x.id] = x; });
                 renderHistory();
-                const page = Math.floor(offset / LIMIT) + 1;
-                const pages = Math.max(Math.ceil(data.total / LIMIT), 1);
-                historyPager.innerHTML = html`
-                    <button class="btn btn-secondary btn-sm" data-action="prev" ${offset <= 0 ? raw('disabled') : ''}>◀</button>
-                    <span>${page} / ${pages} (${data.total} 曲)</span>
-                    <button class="btn btn-secondary btn-sm" data-action="next" ${offset + LIMIT >= data.total ? raw('disabled') : ''}>▶</button>`;
+                historyNote.textContent = musicId ? `${historyItems.length} 件（新しい順）` : '生成すると、ここにこの音楽の履歴が並びます。';
             } catch (e) {
                 showToast('履歴の取得に失敗しました: ' + e.message, 'error');
             }
         }
-
-        // 検索・ページ送り
-        on(historyKeyword, 'keydown', (e) => { if (e.key === 'Enter') { offset = 0; loadHistory(); } });
-        on(historyPager, 'click', '[data-action]', (e, el) => {
-            offset = Math.max(offset + (el.dataset.action === 'next' ? LIMIT : -LIMIT), 0);
-            loadHistory();
-        });
 
         // 直接再生 (共有の audio 要素を使う)
         function updatePlayState() {
@@ -463,9 +462,33 @@
         on(historyList, 'click', '[data-action="detail"]', (e, el) => openModal(Number(el.dataset.id)));
         on(historyList, 'click', '[data-action="del"]', (e, el) => deleteSong(Number(el.dataset.id)));
 
+        // 編集バナーのボタン: 編集をやめて空の入力に戻す (一覧へ戻るは通常のリンク)
+        on(editBanner, 'click', '[data-action="exit-edit"]', () => {
+            parentId = null;
+            musicId = 0;
+            loadHistory();
+            form.fill('form', { title: '', caption: '', vocal_language: '', duration: 0, seed: -1 });
+            setLyrics('');
+            hide(editBanner);
+            hide(resultCard);
+            updateJaWarn();
+        });
+
+        // 編集バナー (メッセージ + 一覧へ戻る / 編集をやめる)
+        function setBanner(msgHtml) {
+            editBanner.innerHTML = msgHtml + `
+                <span class="banner-actions">
+                    <a class="btn btn-secondary btn-sm" href="/menu.html">📋 一覧へ戻る</a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="exit-edit">✕ 編集をやめる</button>
+                </span>`;
+            show(editBanner);
+        }
+
         // 履歴の曲を右の入力欄に読み込む (編集して作り直す: 新規保存され、元の曲は残る)
         async function loadForEdit(id) {
             try {
+                musicId = id;
+                await loadHistory();
                 const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
                 songsById[id] = s;
                 parentId = s.id;
@@ -478,8 +501,7 @@
                     seed: -1
                 });
                 setLyrics(s.generated_lyrics || s.lyrics || '');
-                editBanner.innerHTML = html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.caption, 50)}）の内容を読み込みました。生成すると<strong>新しい曲として保存</strong>され、元の曲は残ります。`;
-                show(editBanner);
+                setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
                 hide(resultCard);
                 updateJaWarn();
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -596,7 +618,13 @@
                 await api.post('/api/delete', { id });
                 showToast('削除しました', 'success');
                 if (currentId === id) closeModal();
-                renderHistory();
+                if (playingId === id) { histAudio.pause(); histAudio.removeAttribute('src'); histNow.textContent = ''; playingId = 0; }
+                await loadHistory();
+                // 編集元にしていた版を消した場合は、残っている最新の版を編集元にする (無ければ編集モード解除)
+                if (parentId && !songsById[parentId]) {
+                    if (historyItems.length) parentId = historyItems[historyItems.length - 1].id;
+                    else { parentId = null; hide(editBanner); }
+                }
             } catch (err) {
                 showToast('削除に失敗しました: ' + err.message, 'error');
             }
@@ -683,7 +711,6 @@
 
         // 初期化: 編集モード (?id=N) の読み込み → 💡改善案から引き継いだ下書きで上書き
         (async () => {
-            await loadHistory();
             const editId = parseInt(query.get('id', '0'), 10) || 0;
             if (editId) await loadForEdit(editId);
 

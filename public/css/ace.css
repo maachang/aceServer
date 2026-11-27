@@ -93,3 +93,4 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
     .workspace { grid-template-columns: 1fr; }
     #historyPane { position: static; max-height: 380px; }
 }
+.edit-banner .banner-actions { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }

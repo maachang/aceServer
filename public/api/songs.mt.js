@@ -2,6 +2,8 @@
  * 楽曲一覧・単一取得・メモ更新 API
  * GET  /api/songs                    : 一覧 (query: keyword, limit(最大120), offset)
  * GET  /api/songs?id=123             : 単一取得 → { data }
+ * GET  /api/songs?music=123          : 123 が属する音楽の全ての版(古い順) → { root_id, items }
+ *   ※ 一覧(上の GET /api/songs)は「1つの音楽につき1件」(編集版は含めない)
  * POST /api/songs  { action: "updateMemo", id, memo } : メモ更新 → { data }
  * POST /api/songs  { action: "updateTitle", id, title } : タイトル更新 → { data }
  */
@@ -46,6 +48,17 @@ exports.handler = async function() {
                 return { success: false, error: '楽曲が見つかりません' };
             }
             return { success: true, data: updated, message: 'メモを保存しました' };
+        }
+
+        // GET: ある音楽の全ての版 (?music=N : N は属する曲のどれでもよい)
+        const musicId = parseInt($request.getQuery('music', '0'), 10);
+        if (musicId) {
+            const items = songModel.versionsOf(musicId);
+            if (items.length === 0) {
+                $response.status(404);
+                return { success: false, error: '楽曲が見つかりません' };
+            }
+            return { success: true, root_id: items[0].id, items };
         }
 
         // GET: 単一取得

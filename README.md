@@ -17,12 +17,15 @@
 - **🌐 英語に変換**: キャプションに日本語が含まれる場合、英語キャプションに変換してプレビューし、「採用する」で入力欄に反映します。日本語が含まれている間は変換を促す表示が出ます。
 - **💡 改善案** (履歴の詳細ダイアログ内): 生成結果（歌詞・BPM・調など）を LLM が見直し、改善ポイントと修正キャプション案を提示します。「この案で編集して作り直す」で生成画面に引き継げます。
 - **LLM 設定** (`/models.html`): アシスト・翻訳に使う LLM を、ローカル（Transformers.js / ONNX）・外部 OpenAI 互換サーバー（llama.cpp / Ollama / LM Studio 等）・OpenAI から選択・切替します。
-- **履歴（生成画面の左側）**: `/generate.html` の左ペインに履歴を常時表示します（旧 `/menu.html` は生成画面へ転送）。タイトル・キャプション・歌詞・メモで検索でき、1 ページ 30 件のページ送りです。
+- **楽曲一覧** (`/menu.html`): **1つの音楽につき1枚のカード**を並べます。音楽 = 新規作成で生成した曲と、その「編集して作り直す」で作った版すべてです。版は一覧に出さず、カードには最新の版の内容（キャプション・歌詞の冒頭・BPM・調・日時）を表示し、名前とメモは最初の曲のものです。編集の履歴が複数あるときは「🕘 履歴 N 件」と表示します。
+  - タイトル・キャプション・歌詞・メモで検索でき（どの版に一致しても対象）、1 ページ 24 件のページ送りです。
+  - カードの「✏️ 編集」で編集画面へ、「🗑 削除」で確認ダイアログを出して、その音楽を履歴ごと削除します（確認に履歴の件数を表示）。
+  - カードをクリックすると詳細ダイアログ（再生・タイトル/メモ編集・歌詞・パラメータ・💡改善案）が開きます。Esc・背景クリック・✕ で閉じます。
+- **履歴（編集画面の左側）**: `/generate.html` の左ペインに、**開いている音楽の履歴だけ**を新しい順に表示します（一覧には出しません）。
   - **▶ 直接再生**: 各履歴の ▶ で再生・一時停止できます（上部のプレイヤーで操作）。
   - **名前のその場変更**: 履歴の名前をクリックすると入力欄になり、Enter かフォーカスを外すと保存、Esc で取り消せます。
-  - **✏️ 編集**: 履歴の内容を右の入力欄に読み込みます（生成すると新しい曲として保存し、元の曲は残ります）。**🗑 削除**は確認ダイアログを出します。**📄 詳細**で、メモ・歌詞・パラメータ・💡改善案を確認できます。
-  - **✏️ 編集して作り直す**: 生成画面にその曲の内容（キャプション・歌詞・長さ・歌唱言語）を読み込みます。シードはランダムに戻ります。生成すると**新しい曲として保存され、元の曲は残ります**（`parent_id` で元の曲を辿れます）。
-  - **🗑 削除**: 不要な曲を削除します（DB レコードと音声ファイル。元に戻せません）。元の曲を削除しても、編集で作った曲は残り、「元の曲 #N（削除済み）」と表示されます。
+  - **✏️ 編集**: 履歴の内容を右の入力欄に読み込みます。生成すると、その音楽の履歴に新しい曲として追加され、元の曲は残ります。**📄 詳細**で、メモ・歌詞・パラメータ・💡改善案を確認できます。**🗑 削除**は確認ダイアログを出します（最初の曲は、履歴がある間は単独で削除できません。一覧から音楽ごと削除します）。
+  - 新規作成で生成すると新しい音楽になり、続けて生成するとその音楽の履歴に追加されます。別の音楽にするときは、編集バナーの「✕ 編集をやめる」を押します。「📋 一覧へ戻る」で一覧へ戻れます。
   - ダウンロード（MP3）もダイアログから行えます。
 - 生成パラメータは turbo プリセット固定です（`inference_steps=8`, `guidance_scale=1.0`, `shift=3.0`, 出力 MP3）。
 
@@ -51,7 +54,7 @@ ace-server は 1 ジョブずつ順番に処理するため、aceServer は生�
 
 | パス | 役割 |
 |---|---|
-| `public/generate.html` / `models.html` / `menu.html` / `index.html` | 画面（`menu.html` と `index.html` は `/generate.html` へ転送） |
+| `public/menu.html` / `generate.html` / `models.html` / `index.html` | 画面（`index.html` は `/menu.html` へ転送） |
 | `public/css/common.css` / `ace.css` | 共通スタイル（sdServer と同じデザイン）/ aceServer 固有スタイル |
 | `public/js/header.js` / `toast.js` | 共通ヘッダー / トースト通知 |
 | `public/api/generate.mt.js` | 生成の開始・状態確認・キャンセル |
@@ -138,12 +141,14 @@ maachang --prod       # 本番モード
 | `POST /api/generate` | 生成開始。body: `caption`(必須), `lyrics`, `duration`(0〜600), `vocal_language`, `seed`, `parent_id`(編集元の曲 ID。任意)。応答: `{ taskId }`。入力エラーは 400、生成中の二重実行は 409 |
 | `GET /api/generate?taskId=...` | 状態確認。`status` は `running`（`stage`: `lm` / `synth` / `save`）・`completed`（`data` に保存済み楽曲）・`failed` |
 | `POST /api/generate` (`{ action: "cancel", taskId }`) | 生成キャンセル（ace-server 側のジョブも `POST /job?cancel=1` で取り消し） |
-| `GET /api/songs?keyword=&limit=&offset=` | 一覧。`limit` は最大 120。メモも検索対象 |
+| `GET /api/songs?keyword=&limit=&offset=` | 一覧（1つの音楽につき1件。最新の版の内容 + `root_id` / `version_count`）。`limit` は最大 120 |
+| `GET /api/songs?music=N` | N が属する音楽の全ての版（古い順）→ `{ root_id, items }` |
 | `GET /api/songs?id=N` | 単一取得 → `{ data }` |
 | `POST /api/songs` (`{ action: "updateMemo", id, memo }`) | メモ更新 → `{ data }` |
 | `POST /api/songs` (`{ action: "updateTitle", id, title }`) | タイトル更新 → `{ data }` |
 | `GET /api/songFile?id=N` | 音声再生。`&download=1` でダウンロード。`Range` ヘッダに対応 |
-| `POST /api/delete` (`{ id }`) | 削除 |
+| `POST /api/delete` (`{ id }`) | 1つの版だけ削除（子の版は親へつなぎ直す。履歴がある最初の曲は拒否） |
+| `POST /api/delete` (`{ id, scope: "music" }`) | id が属する音楽を全ての版ごと削除 → `{ count }` |
 | `POST /api/assist` (`{ idea }`) | 日本語のイメージから `{ caption(英語), lyrics, duration, vocal_language, explanation }` を提案。生成はしない |
 | `POST /api/translate` (`{ text }`) | 日本語キャプションを英語化。`{ translatedText, hasJapanese, changed }`。日本語を含まなければ変換せず `changed: false` |
 | `POST /api/review` (`{ id }`) | 生成結果の見直し。`{ advice(日本語), suggested_caption(英語) }` |
