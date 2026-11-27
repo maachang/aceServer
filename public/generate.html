@@ -368,6 +368,8 @@
         }
 
         function renderHistory() {
+            // 履歴が0件のときは、左側は何も表示しない (レイアウトが変わらないよう、場所だけ確保したまま隠す)
+            $('historyPane').style.visibility = historyItems.length === 0 ? 'hidden' : '';
             historyList.innerHTML = historyItems.length
                 ? [...historyItems].reverse().map(historyItem).join('')
                 : '<div class="empty">履歴はまだありません</div>';
@@ -389,7 +391,7 @@
                 songsById = {};
                 historyItems.forEach(x => { songsById[x.id] = x; });
                 renderHistory();
-                historyNote.textContent = musicId ? `${historyItems.length} 件（新しい順）` : '生成すると、ここにこの音楽の履歴が並びます。';
+                historyNote.textContent = `${historyItems.length} 件（新しい順）`;
             } catch (e) {
                 showToast('履歴の取得に失敗しました: ' + e.message, 'error');
             }
@@ -712,7 +714,7 @@
         // 初期化: 編集モード (?id=N) の読み込み → 💡改善案から引き継いだ下書きで上書き
         (async () => {
             const editId = parseInt(query.get('id', '0'), 10) || 0;
-            if (editId) await loadForEdit(editId);
+            if (editId) await loadForEdit(editId); else await loadHistory();   // 履歴0件なら左は空 (場所だけ確保)
 
             // 一覧の「💡 改善案 → この案で編集して作り直す」から引き継いだ下書き (キャプション等) を反映
             const draft = storage.session.get('aceDraft');
