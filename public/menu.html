@@ -26,8 +26,22 @@
         <div id="songModalBox" class="modal-card song-modal-card"></div>
     </div>
 
+    <!-- 削除確認ダイアログ -->
+    <div id="confirmModal" class="modal-backdrop" style="z-index:1100">
+        <div class="modal-card confirm-card">
+            <h4>🗑 楽曲を削除しますか？</h4>
+            <p id="confirmText"></p>
+            <p class="hint">削除すると音声ファイルも消え、元に戻せません。</p>
+            <div class="actions" style="justify-content:flex-end">
+                <button class="btn btn-secondary" id="confirmCancel">キャンセル</button>
+                <button class="btn btn-danger" id="confirmOk">削除する</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         const { html, raw, refs, on, api, query, storage, format, $ } = jhtml;
+        const confirmModal = $('confirmModal'), confirmOk = $('confirmOk'), confirmCancel = $('confirmCancel');
         const { keyword, grid, pager, songModal, songModalBox } = refs('keyword', 'grid', 'pager', 'songModal', 'songModalBox');
         const LIMIT = 24;
         let offset = parseInt(query.get('offset', '0'), 10) || 0;
@@ -50,6 +64,10 @@
                     <span>BPM ${s.bpm || '-'}</span>
                     <span>${s.keyscale || '-'}</span>
                     ${s.parent_id ? raw(html`<span class="badge-child">↳ #${s.parent_id} から編集</span>`) : ''}
+                </div>
+                <div class="card-actions">
+                    <a class="btn btn-primary btn-sm" data-card-btn href="/generate.html?id=${s.id}">✏️ 編集</a>
+                    <button class="btn btn-danger btn-sm" data-card-btn data-action="card-delete" data-id="${s.id}">🗑 削除</button>
                 </div>
             </div>`;
         }
@@ -158,7 +176,43 @@
         }
 
         // 一覧: カードクリックで詳細を開く
-        on(grid, 'click', '[data-action="open"]', (e, el) => openModal(Number(el.dataset.id)));
+        on(grid, 'click', '[data-action="open"]', (e, el) => {
+            if (e.target.closest('[data-card-btn]')) return;   // 編集・削除ボタンは詳細を開かない
+            openModal(Number(el.dataset.id));
+        });
+
+        // 削除確認ダイアログ (OK で true / キャンセル・背景クリック・Esc で false)
+        function confirmDelete(s) {
+            $('confirmText').textContent = (s.title || s.caption || ('楽曲 #' + s.id)).slice(0, 80);
+            confirmModal.style.display = 'flex';
+            return new Promise((resolve) => {
+                const done = (v) => {
+                    confirmModal.style.display = 'none';
+                    confirmOk.onclick = confirmCancel.onclick = confirmModal.onclick = null;
+                    document.removeEventListener('keydown', onKey, true);
+                    resolve(v);
+                };
+                const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+                document.addEventListener('keydown', onKey, true);
+                confirmOk.onclick = () => done(true);
+                confirmCancel.onclick = () => done(false);
+                confirmModal.onclick = (e) => { if (e.target === confirmModal) done(false); };
+            });
+        }
+
+        async function deleteSong(id) {
+            const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
+            if (!(await confirmDelete(s))) return;
+            try {
+                await api.post('/api/delete', { id });
+                showToast('削除しました', 'success');
+                if (currentId === id) closeModal();
+                load();
+            } catch (err) {
+                showToast('削除に失敗しました: ' + err.message, 'error');
+            }
+        }
+        on(grid, 'click', '[data-action="card-delete"]', (e, el) => deleteSong(Number(el.dataset.id)));
 
         // ダイアログ: 背景クリック / ✕ / Esc で閉じる
         on(songModal, 'click', (e) => { if (e.target === songModal) closeModal(); });
@@ -200,17 +254,7 @@
         });
 
         // 削除
-        on(songModalBox, 'click', '[data-action="delete"]', async (e, el) => {
-            if (!window.confirm('この楽曲を削除します（元に戻せません）。よろしいですか？')) return;
-            try {
-                await api.post('/api/delete', { id: Number(el.dataset.id) });
-                showToast('削除しました', 'success');
-                closeModal();
-                load();
-            } catch (err) {
-                showToast('削除に失敗しました: ' + err.message, 'error');
-            }
-        });
+        on(songModalBox, 'click', '[data-action="delete"]', (e, el) => deleteSong(Number(el.dataset.id)));
 
         // 💡 改善案: LLM が見直し提案を作る。「この案で編集する」で生成画面へ引き継ぐ
         on(songModalBox, 'click', '[data-action="review"]', async (e, el) => {

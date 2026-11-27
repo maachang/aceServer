@@ -51,7 +51,8 @@
             </div>
 
             <div class="form-group">
-                <label for="lyrics">歌詞 <span class="hint">(空欄: LLM が歌詞を生成 / [Instrumental]: 歌詞なし。歌詞は翻訳されません)</span></label>
+                <label for="lyrics">歌詞 <span class="hint">(空欄なら歌詞なし。歌詞を入力すると歌詞ありになります。歌詞は翻訳されません)</span></label>
+                <label class="check-row"><input type="checkbox" id="instrumental" checked> 🎹 歌詞なし（インストゥルメンタル）</label>
                 <textarea id="lyrics" rows="8"></textarea>
             </div>
 
@@ -78,25 +79,42 @@
 
             <div class="actions">
                 <button class="btn btn-primary" id="btnGenerate">🎼 生成する</button>
-                <button class="btn btn-danger" id="btnCancel" style="display:none">⏹ キャンセル</button>
             </div>
         </div>
 
-        <div class="card" id="progress" style="display:none"></div>
+        <!-- 生成中の操作ブロックダイアログ -->
+        <div id="genOverlay" class="gen-overlay" style="display:none">
+            <div class="gen-overlay-card">
+                <div class="spinner spinner-sm"></div>
+                <div id="genTimer" class="gen-timer">0.0s</div>
+                <h4>楽曲を生成中...</h4>
+                <p id="genStage">生成を開始しました</p>
+                <p class="hint">完了までしばらくお待ちください。</p>
+                <button class="btn btn-danger btn-sm" id="btnCancel">⏹ キャンセル</button>
+            </div>
+        </div>
         <div class="card" id="resultCard" style="display:none"></div>
     </div>
 
     <script>
         const { html, raw, refs, on, api, form, show, hide, poll, storage, query, format } = jhtml;
         const {
-            idea, assistNote, btnAssist, caption, lyrics, duration, vocal_language, jaWarn,
+            idea, assistNote, btnAssist, caption, lyrics, instrumental, duration, vocal_language, jaWarn,
             btnTranslate, translatePreview, translateText, btnAdopt, btnDiscard,
-            btnGenerate, btnCancel, progress, resultCard, editBanner
-        } = refs('idea', 'assistNote', 'btnAssist', 'caption', 'lyrics', 'duration', 'vocal_language', 'jaWarn',
+            btnGenerate, btnCancel, genOverlay, genTimer, genStage, resultCard, editBanner
+        } = refs('idea', 'assistNote', 'btnAssist', 'caption', 'lyrics', 'instrumental', 'duration', 'vocal_language', 'jaWarn',
             'btnTranslate', 'translatePreview', 'translateText', 'btnAdopt', 'btnDiscard',
-            'btnGenerate', 'btnCancel', 'progress', 'resultCard', 'editBanner');
+            'btnGenerate', 'btnCancel', 'genOverlay', 'genTimer', 'genStage', 'resultCard', 'editBanner');
         const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
         const JA_RE = /[぀-ゟ゠-ヿ一-龯]/;
+        // 歌詞の有無: 歌詞を入力するとチェックが外れて歌詞あり、空欄 or チェックありは歌詞なし([Instrumental])
+        function setLyrics(text) {
+            const t = (text || '').trim();
+            const has = t !== '' && !/^\[Instrumental\]$/i.test(t);
+            lyrics.value = has ? text : '';
+            instrumental.checked = !has;
+        }
+        on(lyrics, 'input', () => { instrumental.checked = lyrics.value.trim() === ''; });
         let currentTaskId = '';
         let stopPoll = null;
         let parentId = null;   // 編集モード: 元の曲の ID (生成した曲は新規保存され、元の曲は残る)
@@ -120,9 +138,10 @@
             try {
                 const r = await api.post('/api/assist', { idea: text });
                 form.fill('form', {
-                    caption: r.caption, lyrics: r.lyrics,
+                    caption: r.caption,
                     duration: r.duration, vocal_language: r.vocal_language
                 });
+                setLyrics(r.lyrics);
                 updateJaWarn();
                 hide(translatePreview);
                 assistNote.textContent = '💬 ' + (r.explanation || '提案を入力欄に反映しました') + '（確認・編集してから生成してください）';
@@ -162,9 +181,19 @@
         on(btnDiscard, 'click', () => hide(translatePreview));
 
         // ---- 生成 ----
+        let genTimerId = null;
         function setRunning(running) {
             btnGenerate.disabled = running;
-            (running ? show : hide)(btnCancel, 'inline-flex');
+            if (genTimerId) { clearInterval(genTimerId); genTimerId = null; }
+            if (running) {
+                const t0 = Date.now();
+                genTimer.textContent = '0.0s';
+                genStage.textContent = '生成を開始しました';
+                genTimerId = setInterval(() => { genTimer.textContent = ((Date.now() - t0) / 1000).toFixed(1) + 's'; }, 100);
+                show(genOverlay, 'flex');
+            } else {
+                hide(genOverlay);
+            }
         }
 
         function showResult(s) {
@@ -189,6 +218,10 @@
             data.caption = (data.caption || '').trim();
             data.title = (data.title || '').trim();
             if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
+            // 歌詞なし: チェックあり or 歌詞が空欄 → [Instrumental]
+            const noLyrics = instrumental.checked || (lyrics.value || '').trim() === '';
+            data.lyrics = noLyrics ? '[Instrumental]' : lyrics.value;
+            delete data.instrumental;
             data.duration = data.duration || 0;
             data.seed = data.seed === null ? -1 : data.seed;
             if (parentId) data.parent_id = parentId;
@@ -203,17 +236,14 @@
             }
 
             setRunning(true);
-            show(progress);
-            progress.innerHTML = '⏳ 生成を開始しました...';
             stopPoll = poll(async () => {
                 const st = await api.get('/api/generate?taskId=' + encodeURIComponent(currentTaskId));
                 if (st.status === 'failed') throw new Error(st.error || '楽曲生成に失敗しました');
                 if (st.status === 'running') {
-                    progress.innerHTML = html`⏳ ${STAGE_LABEL[st.stage] || '生成中'} … ${st.elapsedSec} 秒経過`;
+                    genStage.textContent = STAGE_LABEL[st.stage] || '生成中';
                     return false;
                 }
                 setRunning(false);
-                hide(progress);
                 showResult(st.data);
                 showToast('楽曲を生成しました', 'success');
                 return true;
@@ -223,7 +253,6 @@
                     // 失敗(failed) もタスク消失(404) も、ここで終了扱いにする
                     if (stopPoll) stopPoll();
                     setRunning(false);
-                    hide(progress);
                     showToast('生成に失敗しました: ' + e.message, 'error');
                 }
             });
@@ -235,7 +264,6 @@
             } catch (e) {}
             if (stopPoll) stopPoll();
             setRunning(false);
-            hide(progress);
             showToast('キャンセルしました', 'success');
         });
 
@@ -249,11 +277,11 @@
                     // 歌詞は、自動生成された歌詞も含めて編集できるよう最終歌詞を優先。シードはランダムに戻す
                     form.fill('form', {
                         caption: s.caption,
-                        lyrics: s.generated_lyrics || s.lyrics || '',
                         vocal_language: s.vocal_language || '',
                         duration: s.duration || 0,
                         seed: -1
                     });
+                    setLyrics(s.generated_lyrics || s.lyrics || '');
                     editBanner.innerHTML = html`✏️ 楽曲 <a href="/menu.html">#${s.id}</a>（${format.truncate(s.caption, 50)}）の内容を読み込みました。生成すると<strong>新しい曲として保存</strong>され、元の曲は残ります。`;
                     show(editBanner);
                 } catch (e) {
@@ -266,10 +294,11 @@
             if (draft) {
                 storage.session.remove('aceDraft');
                 const fill = {};
-                ['caption', 'lyrics', 'vocal_language', 'duration'].forEach(k => {
+                ['caption', 'vocal_language', 'duration'].forEach(k => {
                     if (draft[k] !== undefined && draft[k] !== '') fill[k] = draft[k];
                 });
                 form.fill('form', fill);
+                if (draft.lyrics !== undefined && draft.lyrics !== '') setLyrics(draft.lyrics);
             }
             updateJaWarn();
         })();

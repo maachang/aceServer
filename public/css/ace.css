@@ -43,3 +43,15 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .edit-banner { background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-bottom: 14px; }
 .song-card .card-title { font-size: 15px; font-weight: 700; word-break: break-word; }
 .memo-row input[type=text] { flex: 1; }
+
+/* 生成中ダイアログ (画面全体を覆って操作をブロック) */
+.gen-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(2px); z-index: 9999; align-items: center; justify-content: center; user-select: none; }
+.gen-overlay-card { background: #fff; color: #1f2937; padding: 24px 32px; border-radius: 12px; box-shadow: 0 20px 25px -5px rgba(0,0,0,.2); display: flex; flex-direction: column; align-items: center; max-width: 400px; width: 90%; text-align: center; }
+.gen-overlay-card h4 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.gen-overlay-card p { margin: 0 0 8px; font-size: 13px; color: #6b7280; }
+.gen-timer { font-size: 24px; font-weight: 700; color: #2563eb; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.check-row { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 0 0 6px; cursor: pointer; }
+.song-card .card-actions { display: flex; gap: 8px; margin-top: 4px; }
+.confirm-card { max-width: 420px; width: 90%; padding: 20px 22px; }
+.confirm-card h4 { margin: 0 0 8px; font-size: 16px; }
+.confirm-card p { margin: 0 0 8px; font-size: 13px; word-break: break-word; }
