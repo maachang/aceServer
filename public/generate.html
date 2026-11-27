@@ -63,6 +63,7 @@
                     <div class="hint">クリックでONにしたタグは、生成するときにキャプションへ追加されます（もう一度クリックでOFF）。</div>
                     <div class="actions" style="margin:8px 0">
                         <button type="button" class="btn btn-primary btn-sm" id="btnStyleAssist">✨ AI に提案してもらう</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnStyleClear">🧹 クリア</button>
                         <span class="hint" id="styleAssistNote">「作りたい曲のイメージ」や今の内容から、合うスタイル・楽器を選んで、下のチップをONにします</span>
                     </div>
                     <div id="stylePicker"></div>
@@ -132,9 +133,9 @@
     <!-- 削除確認ダイアログ -->
     <div id="confirmModal" class="modal-backdrop" style="z-index:1100">
         <div class="modal-card confirm-card">
-            <h4>🗑 この履歴を削除しますか？</h4>
+            <h4 id="confirmTitle">🗑 この履歴を削除しますか？</h4>
             <p id="confirmText"></p>
-            <p class="hint">削除すると音声ファイルも消え、元に戻せません。</p>
+            <p class="hint" id="confirmHint">削除すると音声ファイルも消え、元に戻せません。</p>
             <div class="actions" style="justify-content:flex-end">
                 <button class="btn btn-secondary" id="confirmCancel">キャンセル</button>
                 <button class="btn btn-danger" id="confirmOk">削除する</button>
@@ -244,8 +245,22 @@
 
         // ---- AI にスタイル・楽器を提案してもらう (チップの中から選び、そのチップを ON にする) ----
         const { btnStyleAssist, styleAssistNote } = refs('btnStyleAssist', 'styleAssistNote');
+        // スタイル・楽器の選択をすべて OFF にする (ループのチェックと AI アシストの文章はそのまま)。
+        // 自分で外した選択を、生成時に AI が選び直さないよう、スタイルの AI 提案は済んだ扱いにする (AI アシストの文章を編集すると、また提案する)
+        on($('btnStyleClear'), 'click', () => {
+            if (selectedTags.length === 0) { showToast('選ばれているスタイル・楽器はありません', 'info'); return; }
+            selectedTags.length = 0;
+            styleDone = true;
+            refreshChips();
+            showToast('スタイル・楽器の選択をクリアしました', 'success');
+        });
         on(btnStyleAssist, 'click', async () => {
+            // すでに選ばれているスタイル・楽器があれば、クリアしてから AI に選んでもらう (失敗したときは元の選択に戻す)
+            const prevTags = selectedTags.slice();
+            if (prevTags.length) { selectedTags.length = 0; refreshChips(); }
+            const restoreTags = () => { if (prevTags.length) { prevTags.forEach(x => selectedTags.push(x)); refreshChips(); } };
             if (!buildCaption() && !idea.value.trim()) {
+                restoreTags();
                 showToast('キャプションか、作りたい曲のイメージを入力してください', 'error');
                 return;
             }
@@ -267,6 +282,7 @@
                 });
                 styleAssistNote.textContent = `💬 ${names.join('・')} をONにしました。${r.explanation || ''}`;
             } catch (e) {
+                restoreTags();
                 showToast('提案を作成できませんでした: ' + errorText(e), 'error');
                 styleAssistNote.textContent = noteBefore;
             } finally {
@@ -397,8 +413,8 @@
                 baseCaption = r.caption;
                 assistDone = true; assistIdea = text;
             }
-            // 2) スタイル・楽器 (チップ)。失敗しても生成は続ける
-            if (!styleDone && (buildCaption() || text)) {
+            // 2) スタイル・楽器 (チップ)。すでに選択されているときは AI に提案させない。失敗しても生成は続ける
+            if (!styleDone && selectedTags.length === 0 && (buildCaption() || text)) {
                 genStage.textContent = 'AI がスタイル・楽器を選んでいます...';
                 try {
                     const r = await api.post('/api/styleTags', {
@@ -475,6 +491,7 @@
                 musicId = st.data.id;
                 parentId = st.data.id;
                 setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
+                markClean();
                 loadHistory().then(() => selectSong(st.data.id));   // 生成した曲を上のプレイヤーに入れる
                 showToast('楽曲を生成しました', 'success');
                 return true;
@@ -593,6 +610,13 @@
         });
         ['play', 'pause', 'ended'].forEach(ev => histAudio.addEventListener(ev, updatePlayState));
         // 上のプレイヤーに曲を入れる (再生中だったら、切り替えた曲もそのまま再生する。そうでなければ鳴らさない)
+        // 入力欄が、最後に入れた/生成した内容から変わっているか (変わっていたら、履歴の行クリックで確認を出す)
+        let cleanSnap = '';
+        function snapshot() {
+            return JSON.stringify([form('form'), idea.value, lyrics.value, instrumental.checked, loopMode.checked, selectedTags.slice()]);
+        }
+        function markClean() { cleanSnap = snapshot(); }
+        const isDirty = () => snapshot() !== cleanSnap;
         function selectSong(id) {
             const s = songsById[id];
             if (!s) return;
@@ -604,9 +628,21 @@
             updatePlayState();
         }
         // 履歴の行 (ボタン以外) をクリック → 上のプレイヤーに入れる
-        on(historyList, 'click', '.h-item', (e, el) => {
+        //   再生しているかどうかに関わらず、その版の内容を右の入力欄にも入れる。編集中の内容があれば、先に確認する
+        on(historyList, 'click', '.h-item', async (e, el) => {
             if (e.target.closest('button, input')) return;
-            selectSong(Number(el.dataset.id));
+            const id = Number(el.dataset.id);
+            const s = songsById[id];
+            if (!s) return;
+            if (id === parentId && !isDirty()) { selectSong(id); return; }   // すでに反映済み
+            if (isDirty() && !(await confirmAsk({
+                title: '✏️ 編集中の内容があります',
+                text: '現在編集中の内容があります。選んだ履歴の内容に更新しますか？',
+                hint: '更新すると、今の入力内容は消えます。',
+                ok: '更新する', okClass: 'btn btn-primary'
+            }))) return;
+            selectSong(id);
+            fillFromSong(s);
         });
 
         on(historyList, 'click', '[data-action="detail"]', (e, el) => openModal(Number(el.dataset.id)));
@@ -624,6 +660,7 @@
             setLyrics('');
             hide(editBanner);
             hide(resultCard);
+            markClean();
         });
 
         // 編集バナー (メッセージ + 一覧へ戻る / 編集をやめる)
@@ -645,7 +682,16 @@
                 selectSong(id);   // 開いた版を上のプレイヤーに入れる
                 const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
                 songsById[id] = s;
-                parentId = s.id;
+                fillFromSong(s);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch (e) {
+                showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
+            }
+        }
+        // 曲の内容を右の入力欄に入れる (一覧の「編集」と、左の履歴の行クリックで共通)
+        function fillFromSong(s) {
+            parentId = s.id;
+            {
                 // 歌詞は、自動生成された歌詞も含めて編集できるよう最終歌詞を優先。シードはランダムに戻す
                 idea.value = s.idea || '';   // AI アシストに入れた文章を戻す
                 form.fill('form', {
@@ -659,9 +705,7 @@
                 setLyrics(s.generated_lyrics || s.lyrics || '');
                 setBanner(html`✏️ 履歴 #${s.id}（${format.truncate(s.title || s.idea || s.caption, 50)}）の内容を読み込みました。生成すると、この音楽の<strong>履歴に新しい曲として追加</strong>され、元の曲は残ります。`);
                 hide(resultCard);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            } catch (e) {
-                showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
+                markClean();
             }
         }
 
@@ -749,7 +793,19 @@
 
         // 削除確認ダイアログ (OK で true / キャンセル・背景クリック・Esc で false)
         function confirmDelete(s) {
-            $('confirmText').textContent = (s.title || s.idea || s.caption || ('楽曲 #' + s.id)).slice(0, 80);
+            return confirmAsk({
+                title: '🗑 この履歴を削除しますか？',
+                text: (s.title || s.idea || s.caption || ('楽曲 #' + s.id)).slice(0, 80),
+                hint: '削除すると音声ファイルも消え、元に戻せません。',
+                ok: '削除する', okClass: 'btn btn-danger'
+            });
+        }
+        function confirmAsk({ title, text, hint, ok, okClass }) {
+            $('confirmTitle').textContent = title;
+            $('confirmText').textContent = text;
+            $('confirmHint').textContent = hint;
+            confirmOk.textContent = ok;
+            confirmOk.className = okClass;
             confirmModal.style.display = 'flex';
             return new Promise((resolve) => {
                 const done = (v) => {
@@ -889,6 +945,7 @@
         (async () => {
             const editId = parseInt(query.get('id', '0'), 10) || 0;
             if (editId) await loadForEdit(editId); else await loadHistory();   // 履歴0件なら左は空 (場所だけ確保)
+            markClean();
 
             // 一覧の「💡 改善案 → この案で編集して作り直す」から引き継いだ下書き (キャプション等) を反映
             const draft = storage.session.get('aceDraft');
