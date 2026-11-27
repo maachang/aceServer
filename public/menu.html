@@ -9,6 +9,7 @@
     <script src="/jhtml.browser.js"></script>
     <script src="/js/header.js"></script>
     <script src="/js/toast.js"></script>
+    <script src="/js/styleTags.js"></script>
 </head>
 <body>
     <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
@@ -93,15 +94,71 @@
         }
 
         // ---------- 詳細ダイアログ ----------
+        // ---- 版 (履歴) ごとの設定の表示 ----
+        // 保存されているキャプションから、画面で選んだ設定 (スタイル・楽器のチップ / ループ向け) を取り出す
+        const LOOP_TAGS = ['seamless loop', 'steady rhythm', 'no intro', 'no fade out'];
+        const CHIP_LABELS = new Map(window.STYLE_TAG_GROUPS.flatMap(g => g.items.map(i => [i[1].toLowerCase(), i[0]])));
+        function settingsOf(caption) {
+            const tokens = (caption || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+            return {
+                chips: tokens.filter(x => CHIP_LABELS.has(x)).map(x => CHIP_LABELS.get(x)).filter((x, i, arr) => arr.indexOf(x) === i),
+                loop: LOOP_TAGS.every(x => tokens.includes(x))
+            };
+        }
+        const LANG_NAMES = { ja: '日本語', en: '英語', zh: '中国語', ko: '韓国語' };
+        const isInstrumentalText = (lyr) => !(lyr || '').trim() || /^\[Instrumental\]$/i.test((lyr || '').trim());
+
+        let versions = [];   // いま開いている音楽の全ての版 (古い順)
+        let verId = 0;       // 選んでいる版
+
+        // 選んでいる版の、再生と設定
+        function versionHtml(v) {
+            const st = settingsOf(v.caption);
+            const lyrics = v.generated_lyrics || v.lyrics || '';
+            const noLyrics = isInstrumentalText(v.lyrics) && isInstrumentalText(v.generated_lyrics);
+            return html`
+                <div class="meta"><span>${fmtDate(v.created_at)}</span><span>生成 ${(v.generation_time_ms / 1000).toFixed(1)}秒</span></div>
+                <audio controls src="/api/songFile?id=${v.id}"></audio>
+                ${v.idea ? raw(html`<div class="detail-section"><h4>作りたい曲のイメージ (AI アシストの入力)</h4><div class="detail-text">${v.idea}</div></div>`) : ''}
+                <div class="detail-section">
+                    <h4>この版の設定</h4>
+                    <dl class="param-grid">
+                        <div style="grid-column:1/-1"><dt>スタイル・楽器</dt><dd>${st.chips.length ? raw(st.chips.map(c => html`<span class="chip active" style="cursor:default">${c}</span>`).join(' ')) : '選択なし'}</dd></div>
+                        <div><dt>ループ向け</dt><dd>${st.loop ? 'あり' : 'なし'}</dd></div>
+                        <div><dt>歌詞</dt><dd>${noLyrics ? 'なし (BGM)' : 'あり'}</dd></div>
+                        <div><dt>長さ</dt><dd>${v.duration ? v.duration + '秒' : '自動'}</dd></div>
+                        <div><dt>歌唱言語</dt><dd>${LANG_NAMES[v.vocal_language] || '自動'}</dd></div>
+                        <div><dt>シード</dt><dd>${v.seed}</dd></div>
+                    </dl>
+                    ${noLyrics ? '' : raw(html`<details style="margin-top:8px"><summary>歌詞を見る${v.lyrics ? '' : ' (自動生成)'}</summary><pre class="lyrics" style="margin:6px 0 0">${lyrics}</pre></details>`)}
+                </div>
+                <div id="reviewArea"></div>
+                <div class="actions" style="margin-top:14px">
+                    <a class="btn btn-primary" href="/generate.html?id=${v.id}">✏️ この版を編集して作り直す</a>
+                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${v.id}&download=1">⬇ ダウンロード</a>
+                    <button class="btn btn-secondary btn-sm" data-action="review" data-id="${v.id}">💡 改善案</button>
+                </div>`;
+        }
+
+        // 版の一覧 (新しい順)。クリックで、その版を選ぶ
+        function versionListHtml() {
+            const n = versions.length;
+            return [...versions].reverse().map((v, i) => {
+                const st = settingsOf(v.caption);
+                const summary = st.chips.slice(0, 3).join('・') || (v.idea ? format.truncate(v.idea, 24) : '設定なし');
+                return html`<div class="ver-row ${v.id === verId ? 'active' : ''}" data-action="pick-version" data-id="${v.id}">
+                    <span class="ver-no">${i === 0 ? '最新' : '版 ' + (n - i)}</span>
+                    <span>${fmtDate(v.created_at)}</span>
+                    <span class="ver-sum">${summary}</span>
+                </div>`;
+            }).join('');
+        }
+
         function modalHtml(s) {
-            const lyrics = s.generated_lyrics || s.lyrics || '';
+            const v = versions.find(x => x.id === verId) || versions[versions.length - 1];
             return html`
                 <button type="button" class="song-modal-close" data-action="close" title="閉じる (Esc)">✕</button>
-                <p class="song-title" style="font-size:16px;padding-right:28px">${s.title || ('楽曲 #' + s.id)}</p>
-                <div class="meta">
-                    <span>${fmtDate(s.created_at)}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>${s.version_count > 1 ? raw(html`<span class="badge-child">🕘 最新の版を表示 (履歴 ${s.version_count} 件)</span>`) : ''}
-                </div>
-                <audio controls src="/api/songFile?id=${s.id}"></audio>
+                <p class="song-title" style="font-size:16px;padding-right:28px">${s.title || ('楽曲 #' + s.root_id)}</p>
 
                 <div class="detail-section">
                     <h4>🏷 タイトル <span class="hint" id="titleStatus"></span></h4>
@@ -114,37 +171,20 @@
                 <div class="detail-section">
                     <h4>📝 メモ <span class="hint" id="memoStatus"></span></h4>
                     <div class="memo-row">
-                        <textarea id="memoInput" maxlength="1000" placeholder="この履歴のメモ (例: サビが良い / 2番の歌詞を直したい)">${s.memo || ''}</textarea>
+                        <textarea id="memoInput" maxlength="1000" placeholder="この音楽のメモ (例: サビが良い / 2番の歌詞を直したい)">${s.memo || ''}</textarea>
                         <button class="btn btn-secondary btn-sm" data-action="save-memo" data-id="${s.root_id}">保存</button>
                     </div>
                 </div>
 
-                ${s.idea ? raw(html`<div class="detail-section"><h4>作りたい曲のイメージ (AI アシストの入力)</h4><div class="detail-text">${s.idea}</div></div>`) : ''}
-                <div class="detail-section"><h4>キャプション (入力)</h4><div class="detail-text">${s.caption}</div></div>
-                ${s.generated_caption && s.generated_caption !== s.caption ? raw(html`<div class="detail-section"><h4>キャプション (ace-server が補完)</h4><div class="detail-text">${s.generated_caption}</div></div>`) : ''}
-                ${lyrics ? raw(html`<div class="detail-section"><h4>歌詞${s.lyrics ? '' : ' (自動生成)'}</h4><pre class="lyrics" style="margin:0">${lyrics}</pre></div>`) : ''}
-
                 <div class="detail-section">
-                    <h4>パラメータ</h4>
-                    <dl class="param-grid">
-                        <div><dt>BPM</dt><dd>${s.bpm || '-'}</dd></div>
-                        <div><dt>調</dt><dd>${s.keyscale || '-'}</dd></div>
-                        <div><dt>拍子</dt><dd>${s.timesignature || '-'}</dd></div>
-                        <div><dt>長さ指定</dt><dd>${s.duration ? s.duration + '秒' : '自動'}</dd></div>
-                        <div><dt>歌唱言語</dt><dd>${s.vocal_language || '自動'}</dd></div>
-                        <div><dt>シード</dt><dd>${s.seed}</dd></div>
-                        <div><dt>ステップ数</dt><dd>${s.inference_steps}</dd></div>
-                        <div><dt>形式</dt><dd>${s.audio_format}</dd></div>
-                    </dl>
+                    <h4>🕘 履歴 (${versions.length} 件)</h4>
+                    <div class="ver-list" id="verList">${raw(versionListHtml())}</div>
                 </div>
 
-                <div class="detail-section" id="reviewArea"></div>
+                <div id="verDetail">${raw(versionHtml(v))}</div>
 
                 <div class="actions" style="margin-top:18px">
-                    <a class="btn btn-primary" href="/generate.html?id=${s.id}">✏️ 編集して作り直す</a>
-                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
-                    <button class="btn btn-secondary btn-sm" data-action="review" data-id="${s.id}">💡 改善案</button>
-                    <button class="btn btn-danger btn-sm" style="margin-left:auto" data-action="delete" data-id="${s.root_id}">🗑 削除</button>
+                    <button class="btn btn-danger btn-sm" style="margin-left:auto" data-action="delete" data-id="${s.root_id}">🗑 この音楽を削除</button>
                 </div>`;
         }
 
@@ -152,9 +192,27 @@
             const s = songsById[id];
             if (!s) return;
             currentId = id;
+            try {
+                versions = (await api.get('/api/songs?music=' + id)).items;
+            } catch (e) {
+                versions = [s];   // 取れなければ、一覧の最新の版だけ表示する
+            }
+            if (!versions.length) versions = [s];
+            verId = versions[versions.length - 1].id;   // 最初は、最新の版
             songModalBox.innerHTML = modalHtml(s);
             songModal.style.display = 'flex';
         }
+
+        // 履歴の行クリック → その版の再生と設定に切り替える (開いていたプレイヤーは止める)
+        on(songModalBox, 'click', '[data-action="pick-version"]', (e, el) => {
+            const v = versions.find(x => x.id === Number(el.dataset.id));
+            if (!v || v.id === verId) return;
+            const audio = $('verDetail').querySelector('audio');
+            if (audio) audio.pause();
+            verId = v.id;
+            $('verList').innerHTML = versionListHtml();
+            $('verDetail').innerHTML = versionHtml(v);
+        });
 
         function closeModal() {
             const audio = songModalBox.querySelector('audio');

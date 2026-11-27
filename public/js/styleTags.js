@@ -23,7 +23,7 @@ const GROUPS = [
         ['パーカッション', 'percussion'], ['ハープ', 'harp'], ['和太鼓', 'taiko drums'], ['尺八', 'shakuhachi'], ['三味線', 'shamisen'],
         ['金管楽器', 'brass section'], ['木管楽器', 'woodwinds'], ['ホルン', 'french horn'], ['オーボエ', 'oboe'], ['クラリネット', 'clarinet'],
         ['コントラバス', 'double bass'], ['ティンパニ', 'timpani'], ['マリンバ', 'marimba'], ['アコーディオン', 'accordion'],
-        ['ウクレレ', 'ukulele'], ['琴', 'koto'], ['オーケストラ編成', 'full orchestra'],
+        ['ウクレレ', 'ukulele'], ['マンドリン', 'mandolin'], ['琴', 'koto'], ['オーケストラ編成', 'full orchestra'],
         ['ビブラフォン', 'vibraphone'], ['フルートのソロ', 'flute solo'], ['オルゴール', 'music box'],
         ['エレクトリックピアノ', 'electric piano'], ['グロッケンシュピール', 'glockenspiel']
     ] },
@@ -110,6 +110,7 @@ const DESCRIPTIONS = {
     "marimba": "マリンバ（木の鍵盤を叩く楽器）",
     "accordion": "アコーディオン",
     "ukulele": "ウクレレ",
+    "mandolin": "マンドリン（小さな弦楽器。きらきらした粒立ちの音）",
     "koto": "琴",
     "full orchestra": "オーケストラの全員が演奏する、大編成",
     "vibraphone": "ビブラフォン（金属の鍵盤の、きらめくような音）",

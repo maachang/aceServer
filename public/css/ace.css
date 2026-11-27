@@ -90,3 +90,11 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 }
 .edit-banner .banner-actions { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }
 .h-item { cursor: pointer; }
+
+/* 詳細ダイアログの履歴 (版) の一覧 */
+.ver-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.ver-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.ver-row:hover { background: #f1f5f9; }
+.ver-row.active { background: #eff6ff; border-color: #93c5fd; }
+.ver-no { font-weight: 600; min-width: 44px; }
+.ver-sum { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
