@@ -97,7 +97,8 @@ async function runTask(task, conf, params, aceClient, songModel) {
             audio_path: audioPath,
             audio_format: format,
             server_url: conf.baseUrl,
-            generation_time_ms: generationMs
+            generation_time_ms: generationMs,
+            parent_id: params.parent_id || null
         });
 
         if (task.status === 'running') {
@@ -180,6 +181,12 @@ exports.handler = async function() {
         }
     }
 
+    // 元の曲 (編集して作り直す) が存在しなければ関連付けしない
+    const params = checkResult.data;
+    if (params.parent_id && !songModel.getById(params.parent_id)) {
+        params.parent_id = null;
+    }
+
     const id = require('node:crypto').randomUUID();
     const task = {
         id,
@@ -195,7 +202,7 @@ exports.handler = async function() {
     global.__aceTasks.set(id, task);
 
     // 待たずにバックグラウンド実行 (ブラウザは taskId でポーリング)
-    runTask(task, conf, checkResult.data, aceClient, songModel);
+    runTask(task, conf, params, aceClient, songModel);
 
     return { success: true, taskId: id, status: 'running' };
 };

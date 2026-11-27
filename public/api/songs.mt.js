@@ -1,16 +1,53 @@
 /**
- * 楽曲一覧取得 API
- * GET /api/songs
- * query: keyword, limit(最大120), offset
+ * 楽曲一覧・単一取得・メモ更新 API
+ * GET  /api/songs                    : 一覧 (query: keyword, limit(最大120), offset)
+ * GET  /api/songs?id=123             : 単一取得 → { data }
+ * POST /api/songs  { action: "updateMemo", id, memo } : メモ更新 → { data }
  */
 exports.handler = async function() {
     const songModel = $loadLib('songModel.js');
 
-    const keyword = $request.getQuery('keyword', '');
-    const limit = Math.min(Math.max(parseInt($request.getQuery('limit', '20'), 10) || 20, 1), 120);
-    const offset = Math.max(parseInt($request.getQuery('offset', '0'), 10) || 0, 0);
-
     try {
+        // POST: メモ更新
+        if ($request.method === 'POST') {
+            const validate = $loadLib('validate.js');
+            const memoSchema = $loadLib('validates/memo.js');
+            let body = $request.body || {};
+            if (typeof body === 'string') {
+                try { body = JSON.parse(body); } catch (e) { body = {}; }
+            }
+            if (body.action !== 'updateMemo') {
+                $response.status(400);
+                return { success: false, error: '不明なアクションです' };
+            }
+            const checkResult = validate.check(body, memoSchema);
+            if (!checkResult.valid) {
+                $response.status(400);
+                return { success: false, error: checkResult.errors[0].message, errors: checkResult.errors };
+            }
+            const updated = songModel.updateMemo(checkResult.data.id, checkResult.data.memo.trim());
+            if (!updated) {
+                $response.status(404);
+                return { success: false, error: '楽曲が見つかりません' };
+            }
+            return { success: true, data: updated, message: 'メモを保存しました' };
+        }
+
+        // GET: 単一取得
+        const id = parseInt($request.getQuery('id', '0'), 10);
+        if (id) {
+            const item = songModel.getById(id);
+            if (!item) {
+                $response.status(404);
+                return { success: false, error: '楽曲が見つかりません' };
+            }
+            return { success: true, data: item };
+        }
+
+        // GET: 一覧
+        const keyword = $request.getQuery('keyword', '');
+        const limit = Math.min(Math.max(parseInt($request.getQuery('limit', '20'), 10) || 20, 1), 120);
+        const offset = Math.max(parseInt($request.getQuery('offset', '0'), 10) || 0, 0);
         return { success: true, ...songModel.find({ keyword, limit, offset }) };
     } catch (e) {
         $response.status(500);

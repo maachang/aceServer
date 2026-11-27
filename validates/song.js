@@ -37,5 +37,11 @@ module.exports = {
         type: 'int',
         required: false,
         default: -1
+    },
+    // 「編集して作り直す」の元になった曲の ID (任意)
+    parent_id: {
+        type: 'int',
+        required: false,
+        default: null
     }
 };

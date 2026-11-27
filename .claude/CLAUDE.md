@@ -296,6 +296,7 @@ maachang の `*.mt.js` / `*.mt.html` (JHTML) / `filter.mt.js` 内では以下の
 - **歌詞の翻訳**: 英語化の対象はキャプションのみ。歌詞は歌唱言語（`vocal_language`）のまま扱い、翻訳しない。
 - **アシスト結果での自動生成・自動英訳**: アシストや英語変換は入力欄への反映（プレビュー）までで、確認・編集前に自動で生成しない。生成ボタン押下時の自動英訳もしない。
 - **生成パラメータの画面入力**: `inference_steps` / `guidance_scale` / `shift` は turbo プリセット固定（`conf/aceServer.json` の `defaults`）。画面から変更できるのは caption / lyrics / duration / vocal_language / seed のみ。
+- **編集での上書き保存**: 「編集して作り直す」は常に新規レコードとして保存し（`parent_id` で元の曲を記録）、元の曲を上書きしない（sdServer の編集モードとは異なる）。
 - **音声の `public/` 配置**: 生成音声は `data/audio/` に保存し、`/api/songFile` 経由でのみ配信する。
 
 # 未対応・残課題(随時更新)
@@ -309,5 +310,6 @@ maachang の `*.mt.js` / `*.mt.html` (JHTML) / `filter.mt.js` 内では以下の
 - sdServer 由来の `public/models.html` に元々あった未定義変数の不具合（`orphanCard` / `orphanList`）を aceServer 側では修正済み。sdServer 側の同じ不具合は未修正。
 - ace-server が busy のときの HTTP 503 の挙動が未確認（acestep.cpp のドキュメントに矛盾した記述がある）。
 - 歌詞ありの長尺曲・日本語ボーカル曲の生成時間・上限の検証が未実施。
+- 一覧の詳細ダイアログ・メモ・編集（親子関係）は API とブラウザで動作確認済みだが、スマホ幅での表示、メモ長文時のレイアウト、親子関係の多段（孫以降）の辿り方（現状は1段上の元の曲のみ表示）は未検証・未対応。
 - 認証なし（ace-server も認証なし）。外部公開時は Nginx 側でのアクセス制限が必要。
 - `conf/aceServer.local.json` による接続先上書きの動作確認が未実施（`conf/llm.local.json` は LLM 設定の保存で動作確認済み）。

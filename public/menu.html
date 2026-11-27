@@ -12,44 +12,44 @@
 </head>
 <body>
     <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
-    <div class="container narrow">
+    <div class="container wide">
         <div class="search">
-            <input type="text" id="keyword" placeholder="キャプション・歌詞で検索">
+            <input type="text" id="keyword" placeholder="キャプション・歌詞・メモで検索">
             <button class="btn btn-primary" id="btnSearch">検索</button>
         </div>
-        <div id="list"></div>
+        <div id="grid" class="song-grid"></div>
         <div class="pager" id="pager"></div>
     </div>
 
+    <!-- 詳細ダイアログ -->
+    <div id="songModal" class="modal-backdrop song-modal">
+        <div id="songModalBox" class="modal-card song-modal-card"></div>
+    </div>
+
     <script>
-        const { html, raw, refs, on, api, query, storage, format } = jhtml;
-        const { keyword, list, pager } = refs('keyword', 'list', 'pager');
-        const LIMIT = 20;
+        const { html, raw, refs, on, api, query, storage, format, $ } = jhtml;
+        const { keyword, grid, pager, songModal, songModalBox } = refs('keyword', 'grid', 'pager', 'songModal', 'songModalBox');
+        const LIMIT = 24;
         let offset = parseInt(query.get('offset', '0'), 10) || 0;
         let songsById = {};
+        let currentId = 0;
 
-        // 1 曲分のカード描画
+        const fmtDate = (v) => format.date(v, 'YYYY/MM/DD HH:mm');
+
+        // ---------- 一覧 (カードのグリッド) ----------
         function card(s) {
-            const lyrics = s.generated_lyrics || s.lyrics || '';
+            const lyrics = (s.generated_lyrics || s.lyrics || '').replace(/\[[^\]]*\]\s*/g, '').trim();
             return html`
-            <div class="card" data-id="${s.id}">
-                <p class="song-title">${format.truncate(s.caption, 80)}</p>
+            <div class="song-card" data-action="open" data-id="${s.id}">
+                <div class="card-caption">${s.caption}</div>
+                ${s.memo ? raw(html`<div class="card-memo">📝 ${s.memo}</div>`) : ''}
+                ${lyrics ? raw(html`<div class="card-lyrics">${lyrics}</div>`) : ''}
                 <div class="meta">
-                    <span>${format.date(s.created_at, 'YYYY/MM/DD HH:mm')}</span>
+                    <span>${fmtDate(s.created_at)}</span>
                     <span>BPM ${s.bpm || '-'}</span>
                     <span>${s.keyscale || '-'}</span>
-                    <span>${s.duration ? s.duration + '秒指定' : '長さ自動'}</span>
-                    <span>seed ${s.seed}</span>
-                    <span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
+                    ${s.parent_id ? raw(html`<span class="badge-child">↳ #${s.parent_id} から編集</span>`) : ''}
                 </div>
-                <audio controls preload="none" src="/api/songFile?id=${s.id}"></audio>
-                ${lyrics ? raw(html`<details><summary>歌詞</summary><pre class="lyrics">${lyrics}</pre></details>`) : ''}
-                <div class="actions">
-                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
-                    <button class="btn btn-secondary btn-sm" data-action="review" data-id="${s.id}">💡 改善案</button>
-                    <button class="btn btn-danger btn-sm" data-action="delete" data-id="${s.id}">🗑 削除</button>
-                </div>
-                <div class="review-area" data-review-for="${s.id}"></div>
             </div>`;
         }
 
@@ -60,9 +60,9 @@
                 }));
                 songsById = {};
                 data.items.forEach(x => { songsById[x.id] = x; });
-                list.innerHTML = data.items.length
+                grid.innerHTML = data.items.length
                     ? data.items.map(card).join('')
-                    : '<div class="empty">楽曲がありません</div>';
+                    : '<div class="empty" style="grid-column:1/-1">楽曲がありません</div>';
                 const page = Math.floor(offset / LIMIT) + 1;
                 const pages = Math.max(Math.ceil(data.total / LIMIT), 1);
                 pager.innerHTML = html`
@@ -74,29 +74,123 @@
             }
         }
 
-        on('btnSearch', 'click', () => { offset = 0; load(); });
-        on(keyword, 'keydown', (e) => { if (e.key === 'Enter') { offset = 0; load(); } });
-        on(pager, 'click', '[data-action]', (e, el) => {
-            offset = Math.max(offset + (el.dataset.action === 'next' ? LIMIT : -LIMIT), 0);
-            query.set('offset', offset);
-            load();
+        // ---------- 詳細ダイアログ ----------
+        function modalHtml(s, parent) {
+            const lyrics = s.generated_lyrics || s.lyrics || '';
+            const parentLine = !s.parent_id ? '' : parent
+                ? html`<div class="detail-section"><h4>元の曲</h4><a href="#" data-action="open-parent" data-id="${parent.id}">#${parent.id} ${format.truncate(parent.caption, 60)}</a> から編集して作成</div>`
+                : html`<div class="detail-section"><h4>元の曲</h4><span class="hint">#${s.parent_id}（削除済み）から編集して作成</span></div>`;
+            return html`
+                <button type="button" class="song-modal-close" data-action="close" title="閉じる (Esc)">✕</button>
+                <p class="song-title" style="font-size:16px;padding-right:28px">楽曲 #${s.id}</p>
+                <div class="meta">
+                    <span>${fmtDate(s.created_at)}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
+                </div>
+                <audio controls src="/api/songFile?id=${s.id}"></audio>
+                ${raw(parentLine)}
+
+                <div class="detail-section">
+                    <h4>📝 メモ <span class="hint" id="memoStatus"></span></h4>
+                    <div class="memo-row">
+                        <textarea id="memoInput" maxlength="1000" placeholder="この履歴のメモ (例: サビが良い / 2番の歌詞を直したい)">${s.memo || ''}</textarea>
+                        <button class="btn btn-secondary btn-sm" data-action="save-memo" data-id="${s.id}">保存</button>
+                    </div>
+                </div>
+
+                <div class="detail-section"><h4>キャプション (入力)</h4><div class="detail-text">${s.caption}</div></div>
+                ${s.generated_caption && s.generated_caption !== s.caption ? raw(html`<div class="detail-section"><h4>キャプション (ace-server が補完)</h4><div class="detail-text">${s.generated_caption}</div></div>`) : ''}
+                ${lyrics ? raw(html`<div class="detail-section"><h4>歌詞${s.lyrics ? '' : ' (自動生成)'}</h4><pre class="lyrics" style="margin:0">${lyrics}</pre></div>`) : ''}
+
+                <div class="detail-section">
+                    <h4>パラメータ</h4>
+                    <dl class="param-grid">
+                        <div><dt>BPM</dt><dd>${s.bpm || '-'}</dd></div>
+                        <div><dt>調</dt><dd>${s.keyscale || '-'}</dd></div>
+                        <div><dt>拍子</dt><dd>${s.timesignature || '-'}</dd></div>
+                        <div><dt>長さ指定</dt><dd>${s.duration ? s.duration + '秒' : '自動'}</dd></div>
+                        <div><dt>歌唱言語</dt><dd>${s.vocal_language || '自動'}</dd></div>
+                        <div><dt>シード</dt><dd>${s.seed}</dd></div>
+                        <div><dt>ステップ数</dt><dd>${s.inference_steps}</dd></div>
+                        <div><dt>形式</dt><dd>${s.audio_format}</dd></div>
+                    </dl>
+                </div>
+
+                <div class="detail-section" id="reviewArea"></div>
+
+                <div class="actions" style="margin-top:18px">
+                    <a class="btn btn-primary" href="/generate.html?id=${s.id}">✏️ 編集して作り直す</a>
+                    <a class="btn btn-secondary btn-sm" href="/api/songFile?id=${s.id}&download=1">⬇ ダウンロード</a>
+                    <button class="btn btn-secondary btn-sm" data-action="review" data-id="${s.id}">💡 改善案</button>
+                    <button class="btn btn-danger btn-sm" style="margin-left:auto" data-action="delete" data-id="${s.id}">🗑 削除</button>
+                </div>`;
+        }
+
+        async function openModal(id) {
+            const s = songsById[id] || (await api.get('/api/songs?id=' + id)).data;
+            songsById[id] = s;
+            currentId = id;
+            let parent = null;
+            if (s.parent_id) {
+                parent = songsById[s.parent_id] || null;
+                if (!parent) {
+                    try { parent = (await api.get('/api/songs?id=' + s.parent_id)).data; } catch (e) { parent = null; }
+                }
+            }
+            songModalBox.innerHTML = modalHtml(s, parent);
+            songModal.style.display = 'flex';
+        }
+
+        function closeModal() {
+            const audio = songModalBox.querySelector('audio');
+            if (audio) audio.pause();
+            songModal.style.display = 'none';
+            songModalBox.innerHTML = '';
+            currentId = 0;
+        }
+
+        // 一覧: カードクリックで詳細を開く
+        on(grid, 'click', '[data-action="open"]', (e, el) => openModal(Number(el.dataset.id)));
+
+        // ダイアログ: 背景クリック / ✕ / Esc で閉じる
+        on(songModal, 'click', (e) => { if (e.target === songModal) closeModal(); });
+        on(songModalBox, 'click', '[data-action="close"]', closeModal);
+        on(document, 'keydown', (e) => { if (e.key === 'Escape' && currentId) closeModal(); });
+
+        on(songModalBox, 'click', '[data-action="open-parent"]', (e, el) => { e.preventDefault(); openModal(Number(el.dataset.id)); });
+
+        // メモ保存
+        on(songModalBox, 'click', '[data-action="save-memo"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            el.disabled = true;
+            try {
+                const r = await api.post('/api/songs', { action: 'updateMemo', id, memo: $('memoInput').value });
+                songsById[id] = r.data;
+                $('memoStatus').textContent = '✔ 保存しました';
+                load();   // 一覧のカードにも反映
+            } catch (err) {
+                showToast('メモの保存に失敗しました: ' + err.message, 'error');
+            } finally {
+                el.disabled = false;
+            }
         });
 
-        on(list, 'click', '[data-action="delete"]', async (e, el) => {
-            if (!window.confirm('この楽曲を削除します。よろしいですか？')) return;
+        // 削除
+        on(songModalBox, 'click', '[data-action="delete"]', async (e, el) => {
+            if (!window.confirm('この楽曲を削除します（元に戻せません）。よろしいですか？')) return;
             try {
                 await api.post('/api/delete', { id: Number(el.dataset.id) });
                 showToast('削除しました', 'success');
+                closeModal();
                 load();
             } catch (err) {
                 showToast('削除に失敗しました: ' + err.message, 'error');
             }
         });
 
-        // 💡 改善案: LLM が見直し提案を作る。「この案で作り直す」で新規作成画面へ下書きを引き継ぐ
-        on(list, 'click', '[data-action="review"]', async (e, el) => {
+        // 💡 改善案: LLM が見直し提案を作る。「この案で編集する」で生成画面へ引き継ぐ
+        on(songModalBox, 'click', '[data-action="review"]', async (e, el) => {
             const id = Number(el.dataset.id);
-            const area = list.querySelector(`[data-review-for="${id}"]`);
+            const area = $('reviewArea');
             el.disabled = true;
             area.innerHTML = '<div class="advice">⏳ 見直し中...</div>';
             try {
@@ -106,7 +200,7 @@
                     <div class="preview-box">
                         <div class="hint">修正キャプション案</div>
                         <div class="preview-text">${r.suggested_caption}</div>
-                        <button class="btn btn-primary btn-sm" data-action="redo" data-id="${id}">この案で作り直す</button>
+                        <button class="btn btn-primary btn-sm" data-action="redo" data-id="${id}">この案で編集して作り直す</button>
                     </div>`;
                 area.dataset.caption = r.suggested_caption;
             } catch (err) {
@@ -116,17 +210,18 @@
                 el.disabled = false;
             }
         });
-        on(list, 'click', '[data-action="redo"]', async (e, el) => {
-            const id = Number(el.dataset.id);
-            const area = list.querySelector(`[data-review-for="${id}"]`);
-            const s = songsById[id] || {};
-            storage.session.set('aceDraft', {
-                caption: area.dataset.caption || s.caption || '',
-                lyrics: s.lyrics || '',
-                vocal_language: s.vocal_language || '',
-                duration: s.duration || 0
-            });
-            window.location.href = '/generate.html';
+        on(songModalBox, 'click', '[data-action="redo"]', (e, el) => {
+            storage.session.set('aceDraft', { caption: $('reviewArea').dataset.caption || '' });
+            window.location.href = '/generate.html?id=' + Number(el.dataset.id);
+        });
+
+        // 検索・ページ送り
+        on('btnSearch', 'click', () => { offset = 0; load(); });
+        on(keyword, 'keydown', (e) => { if (e.key === 'Enter') { offset = 0; load(); } });
+        on(pager, 'click', '[data-action]', (e, el) => {
+            offset = Math.max(offset + (el.dataset.action === 'next' ? LIMIT : -LIMIT), 0);
+            query.set('offset', offset);
+            load();
         });
 
         load();

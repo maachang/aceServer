@@ -14,6 +14,9 @@
     <header data-current-page="generate" data-sub-title="新規楽曲生成"></header>
     <div class="container narrow">
 
+        <!-- 編集モード (/generate.html?id=N): 元の曲の内容を読み込んだ状態 -->
+        <div class="edit-banner" id="editBanner" style="display:none"></div>
+
         <!-- ✨ AI アシスト: 日本語のイメージから入力欄の下書きを作る -->
         <div class="card assist-card">
             <div class="card-header"><h3 class="card-title">✨ AI アシスト</h3></div>
@@ -80,18 +83,19 @@
     </div>
 
     <script>
-        const { html, raw, refs, on, api, form, show, hide, poll, storage } = jhtml;
+        const { html, raw, refs, on, api, form, show, hide, poll, storage, query, format } = jhtml;
         const {
             idea, assistNote, btnAssist, caption, lyrics, duration, vocal_language, jaWarn,
             btnTranslate, translatePreview, translateText, btnAdopt, btnDiscard,
-            btnGenerate, btnCancel, progress, resultCard
+            btnGenerate, btnCancel, progress, resultCard, editBanner
         } = refs('idea', 'assistNote', 'btnAssist', 'caption', 'lyrics', 'duration', 'vocal_language', 'jaWarn',
             'btnTranslate', 'translatePreview', 'translateText', 'btnAdopt', 'btnDiscard',
-            'btnGenerate', 'btnCancel', 'progress', 'resultCard');
+            'btnGenerate', 'btnCancel', 'progress', 'resultCard', 'editBanner');
         const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
         const JA_RE = /[぀-ゟ゠-ヿ一-龯]/;
         let currentTaskId = '';
         let stopPoll = null;
+        let parentId = null;   // 編集モード: 元の曲の ID (生成した曲は新規保存され、元の曲は残る)
 
         function errorText(e) {
             return e.data && e.data.errors ? e.data.errors.map(x => x.message).join(' / ') : e.message;
@@ -182,6 +186,7 @@
             if (!data.caption) { showToast('キャプションを入力してください', 'error'); return; }
             data.duration = data.duration || 0;
             data.seed = data.seed === null ? -1 : data.seed;
+            if (parentId) data.parent_id = parentId;
 
             hide(resultCard);
             try {
@@ -229,16 +234,40 @@
             showToast('キャンセルしました', 'success');
         });
 
-        // 一覧の「💡 改善案 → この案で作り直す」から引き継いだ下書きを反映
-        const draft = storage.session.get('aceDraft');
-        if (draft) {
-            storage.session.remove('aceDraft');
-            form.fill('form', {
-                caption: draft.caption || '', lyrics: draft.lyrics || '',
-                vocal_language: draft.vocal_language || '', duration: draft.duration || 0
-            });
-        }
-        updateJaWarn();
+        // 初期化: 編集モード (?id=N) の読み込み → 💡改善案から引き継いだ下書きで上書き
+        (async () => {
+            const editId = parseInt(query.get('id', '0'), 10) || 0;
+            if (editId) {
+                try {
+                    const s = (await api.get('/api/songs?id=' + editId)).data;
+                    parentId = s.id;
+                    // 歌詞は、自動生成された歌詞も含めて編集できるよう最終歌詞を優先。シードはランダムに戻す
+                    form.fill('form', {
+                        caption: s.caption,
+                        lyrics: s.generated_lyrics || s.lyrics || '',
+                        vocal_language: s.vocal_language || '',
+                        duration: s.duration || 0,
+                        seed: -1
+                    });
+                    editBanner.innerHTML = html`✏️ 楽曲 <a href="/menu.html">#${s.id}</a>（${format.truncate(s.caption, 50)}）の内容を読み込みました。生成すると<strong>新しい曲として保存</strong>され、元の曲は残ります。`;
+                    show(editBanner);
+                } catch (e) {
+                    showToast('元の曲を読み込めませんでした: ' + e.message, 'error');
+                }
+            }
+
+            // 一覧の「💡 改善案 → この案で編集して作り直す」から引き継いだ下書き (キャプション等) を反映
+            const draft = storage.session.get('aceDraft');
+            if (draft) {
+                storage.session.remove('aceDraft');
+                const fill = {};
+                ['caption', 'lyrics', 'vocal_language', 'duration'].forEach(k => {
+                    if (draft[k] !== undefined && draft[k] !== '') fill[k] = draft[k];
+                });
+                form.fill('form', fill);
+            }
+            updateJaWarn();
+        })();
     </script>
 </body>
 </html>

@@ -14,9 +14,14 @@
 - **✨ AI アシスト** (`/generate.html` 上部): 日本語で「作りたい曲のイメージ」を書くと、LLM が **英語キャプション・歌詞・長さ・歌唱言語** を提案して下の入力欄に反映します。確認・編集してから生成します（提案だけでは生成しません）。
   - 歌詞は翻訳せず、歌唱言語（日本語なら日本語）で作成します。インスト希望のときは歌詞が `[Instrumental]` になります。
 - **🌐 英語に変換**: キャプションに日本語が含まれる場合、英語キャプションに変換してプレビューし、「採用する」で入力欄に反映します。日本語が含まれている間は変換を促す表示が出ます。
-- **💡 改善案** (`/menu.html` の各曲): 生成結果（歌詞・BPM・調など）を LLM が見直し、改善ポイントと修正キャプション案を提示します。「この案で作り直す」で生成画面に下書きを引き継げます。
+- **💡 改善案** (一覧の詳細ダイアログ内): 生成結果（歌詞・BPM・調など）を LLM が見直し、改善ポイントと修正キャプション案を提示します。「この案で編集して作り直す」で生成画面に引き継げます。
 - **LLM 設定** (`/models.html`): アシスト・翻訳に使う LLM を、ローカル（Transformers.js / ONNX）・外部 OpenAI 互換サーバー（llama.cpp / Ollama / LM Studio 等）・OpenAI から選択・切替します。
-- **楽曲一覧** (`/menu.html`): 履歴の再生、歌詞表示、キャプション・歌詞の検索、MP3 ダウンロード、削除。1 ページ 20 件のページ送りです。
+- **楽曲一覧** (`/menu.html`): 履歴をカードのグリッドで一覧表示します（キャプション・メモ・歌詞の冒頭・BPM・調・作成日時）。キャプション・歌詞・メモで検索でき、1 ページ 24 件のページ送りです。
+  - カードをクリックすると**詳細ダイアログ**が開き、再生、メモの編集、キャプション（入力・ace-server が補完した内容）、歌詞、パラメータ、元の曲へのリンクを確認できます。Esc・背景クリック・✕ で閉じます。
+  - **📝 メモ**: 履歴ごとに自由にメモを書けます（最大 1000 文字）。一覧のカードにも表示され、検索対象です。
+  - **✏️ 編集して作り直す**: 生成画面にその曲の内容（キャプション・歌詞・長さ・歌唱言語）を読み込みます。シードはランダムに戻ります。生成すると**新しい曲として保存され、元の曲は残ります**（`parent_id` で元の曲を辿れます）。
+  - **🗑 削除**: 不要な曲を削除します（DB レコードと音声ファイル。元に戻せません）。元の曲を削除しても、編集で作った曲は残り、「元の曲 #N（削除済み）」と表示されます。
+  - ダウンロード（MP3）もダイアログから行えます。
 - 生成パラメータは turbo プリセット固定です（`inference_steps=8`, `guidance_scale=1.0`, `shift=3.0`, 出力 MP3）。
 
 ---
@@ -48,7 +53,7 @@ ace-server は 1 ジョブずつ順番に処理するため、aceServer は生�
 | `public/css/common.css` / `ace.css` | 共通スタイル（sdServer と同じデザイン）/ aceServer 固有スタイル |
 | `public/js/header.js` / `toast.js` | 共通ヘッダー / トースト通知 |
 | `public/api/generate.mt.js` | 生成の開始・状態確認・キャンセル |
-| `public/api/songs.mt.js` | 一覧取得・検索 |
+| `public/api/songs.mt.js` | 一覧取得・検索、単一取得、メモ更新 |
 | `public/api/songFile.mt.js` | 音声の再生・ダウンロード（Range 対応） |
 | `public/api/delete.mt.js` | 楽曲削除（DB レコードと音声ファイル） |
 | `public/api/assist.mt.js` | 日本語のイメージから入力欄の提案を生成 |
@@ -59,7 +64,7 @@ ace-server は 1 ジョブずつ順番に処理するため、aceServer は生�
 | `lib/songModel.js` | SQLite の楽曲テーブル操作・音声ファイル保存 |
 | `lib/llm.js` | LLM 基盤（local / external / openai の切替・モデル管理・`runChatCompletion`） |
 | `lib/songAssist.js` | 楽曲向けの LLM 処理（キャプション英訳・設定提案・見直し） |
-| `validates/song.js` / `assist.js` / `translate.js` | 各 API のリクエスト検証スキーマ |
+| `validates/song.js` / `assist.js` / `translate.js` / `memo.js` | 各 API のリクエスト検証スキーマ |
 | `schema/songs.sql` | `songs` テーブル定義 |
 | `conf/aceServer.json` | ace-server の接続先・生成パラメータ |
 | `conf/llm.json` | LLM 設定の既定値。UI から変更した内容は `conf/llm.local.json`（Git 管理外）に保存され、そちらが優先される |
@@ -128,10 +133,12 @@ maachang --prod       # 本番モード
 
 | メソッド・パス | 内容 |
 |---|---|
-| `POST /api/generate` | 生成開始。body: `caption`(必須), `lyrics`, `duration`(0〜600), `vocal_language`, `seed`。応答: `{ taskId }`。入力エラーは 400、生成中の二重実行は 409 |
+| `POST /api/generate` | 生成開始。body: `caption`(必須), `lyrics`, `duration`(0〜600), `vocal_language`, `seed`, `parent_id`(編集元の曲 ID。任意)。応答: `{ taskId }`。入力エラーは 400、生成中の二重実行は 409 |
 | `GET /api/generate?taskId=...` | 状態確認。`status` は `running`（`stage`: `lm` / `synth` / `save`）・`completed`（`data` に保存済み楽曲）・`failed` |
 | `POST /api/generate` (`{ action: "cancel", taskId }`) | 生成キャンセル（ace-server 側のジョブも `POST /job?cancel=1` で取り消し） |
-| `GET /api/songs?keyword=&limit=&offset=` | 一覧。`limit` は最大 120 |
+| `GET /api/songs?keyword=&limit=&offset=` | 一覧。`limit` は最大 120。メモも検索対象 |
+| `GET /api/songs?id=N` | 単一取得 → `{ data }` |
+| `POST /api/songs` (`{ action: "updateMemo", id, memo }`) | メモ更新 → `{ data }` |
 | `GET /api/songFile?id=N` | 音声再生。`&download=1` でダウンロード。`Range` ヘッダに対応 |
 | `POST /api/delete` (`{ id }`) | 削除 |
 | `POST /api/assist` (`{ idea }`) | 日本語のイメージから `{ caption(英語), lyrics, duration, vocal_language, explanation }` を提案。生成はしない |
@@ -154,6 +161,7 @@ maachang --prod       # 本番モード
 
 - 履歴: `data/songs.sqlite3`（`songs` テーブル。定義は `schema/songs.sql`）。初回アクセス時に自動作成されます。
 - 音声: `data/audio/<タイムスタンプ>_<乱数>.mp3`。`public/` 配下ではないため、`/api/songFile` 経由でのみ取得できます。
+- 既存の DB には、起動時に `parent_id` / `memo` カラムが自動で追加されます。
 - `songs` テーブルの `caption` / `lyrics` は入力値、`generated_caption` / `generated_lyrics` は `/lm` が生成・補完した値です。
 
 ---
