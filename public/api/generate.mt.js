@@ -27,6 +27,14 @@ setInterval(() => {
  */
 async function runTask(task, conf, params, aceClient, songModel) {
     const ac = task.abortController;
+    // 生成全体のタイムアウト (/lm と /synth の合計)。超えたら中断し、ace-server のジョブも中断する
+    const timeoutMs = conf.timeoutMs !== undefined ? conf.timeoutMs : 600000;
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+        console.log(`[generate.mt.js] timed out after ${timeoutMs}ms. Canceling ace-server job...`);
+        task.timedOut = true;
+        try { ac.abort(new Error('TIMEOUT')); } catch (e) {}
+        if (task.jobId) aceClient.cancelJob(conf, task.jobId);
+    }, timeoutMs) : null;
     try {
         const defaults = conf.defaults || {};
 
@@ -110,9 +118,15 @@ async function runTask(task, conf, params, aceClient, songModel) {
     } catch (e) {
         if (task.status === 'running') {
             task.status = 'failed';
-            task.error = e.message || String(e);
+            task.error = task.timedOut
+                ? `ace-server への音楽生成がタイムアウトしました (${Math.round(timeoutMs / 1000)}秒経過。ace-server のジョブを中断しました)`
+                : (e.message || String(e));
         }
+        // 失敗・中断のときは、ace-server に残ったジョブも中断する (待ち行列を塞がないため)
+        if (task.jobId) aceClient.cancelJob(conf, task.jobId);
         console.error('[generate.mt.js] task failed:', task.error);
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 }
 

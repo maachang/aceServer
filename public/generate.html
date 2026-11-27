@@ -466,6 +466,7 @@
                     genStage.textContent = STAGE_LABEL[st.stage] || '生成中';
                     return false;
                 }
+                currentTaskId = '';
                 setRunning(false);
                 showResult(st.data);
                 // 生成した曲は、開いている音楽の履歴に加わる (新規作成なら新しい音楽になる)。続けて生成すると同じ音楽の履歴に追加される
@@ -480,6 +481,7 @@
                 onError: (e) => {
                     // 失敗(failed) もタスク消失(404) も、ここで終了扱いにする
                     if (stopPoll) stopPoll();
+                    currentTaskId = '';
                     setRunning(false);
                     showToast('生成に失敗しました: ' + e.message, 'error');
                 }
@@ -491,6 +493,7 @@
             try {
                 if (currentTaskId) await api.post('/api/generate', { action: 'cancel', taskId: currentTaskId });
             } catch (e) {}
+            currentTaskId = '';
             if (stopPoll) stopPoll();
             setRunning(false);
             showToast('キャンセルしました', 'success');
@@ -883,6 +886,40 @@
             loadForEdit(id);
         });
 
+
+        // ---- 生成中に画面を離れたら、ace-server の生成も中断する (sdServer と同じ) ----
+        function sendCancel(taskId) {
+            const url = '/api/generate?action=cancel&taskId=' + encodeURIComponent(taskId);
+            try {
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'cancel', taskId }),
+                    keepalive: true
+                }).catch(() => {});
+            } catch (err) {}
+            try {
+                navigator.sendBeacon(url, new Blob([JSON.stringify({ action: 'cancel', taskId })], { type: 'application/json' }));
+            } catch (err) {}
+        }
+        // 他の画面へのリンクを押したとき (生成中のみ確認する)
+        on(document, 'click', (e) => {
+            const link = e.target.closest && e.target.closest('a');
+            if (!link || !currentTaskId) return;
+            const href = link.getAttribute('href') || '';
+            if (!href || href.startsWith('#') || href.startsWith('javascript:') || link.hasAttribute('download') || href.includes('download=1')) return;
+            if (!window.confirm('現在、曲を生成中です。\n他の画面へ移動すると生成処理が中断されますが、よろしいですか？')) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }, true);
+        // ブラウザを閉じる・再読み込みするとき: 確認を出し、実際に離れたときに中断する
+        on(window, 'beforeunload', (e) => {
+            if (currentTaskId) { e.preventDefault(); e.returnValue = ''; }
+        });
+        on(window, 'pagehide', () => {
+            if (currentTaskId) { sendCancel(currentTaskId); currentTaskId = ''; }
+        });
 
         // 初期化: 編集モード (?id=N) の読み込み → 💡改善案から引き継いだ下書きで上書き
         (async () => {
