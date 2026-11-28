@@ -57,6 +57,7 @@
             </div>
             <div class="form-group">
                 <label>曲のスタイル <span class="hint">(AI アシストで提案を作るか、下で選びます。英語のキャプションを書く必要はありません)</span></label>
+                <label class="check-row" style="margin-top:8px"><input type="checkbox" id="gameMode"> 🎮 ゲームBGM <span class="hint">(映画やドラマ風ではなく、ゲームで流れる音楽らしくなるタグを、生成するときにキャプションへ追加します。ループ向けも一緒に入ります)</span></label>
                 <label class="check-row" style="margin-top:8px"><input type="checkbox" id="loopMode"> 🔁 ループ向けにする <span class="hint">(つなぎ目が自然になりやすいタグを、生成するときにキャプションへ追加します)</span></label>
                 <details class="style-picker" id="stylePickerBox">
                     <summary>🎛 スタイル・楽器を選んで追加</summary>
@@ -175,6 +176,9 @@
         const BGM_DURATION = 120;   // 歌詞なしで、長さが「自動」のときの秒数
         const isInstrumental = () => instrumental.checked || (lyrics.value || '').trim() === '';
         const loopMode = $('loopMode');
+        // ゲームBGM: 実験で、これを足すとゲーム音楽らしい構成(シンセの笛・アルペジオ・ドラムマシン等)になりやすかった
+        const GAME_TAGS = ['video game soundtrack', 'game BGM', '16-bit JRPG style', 'sampled synth instruments'];
+        const gameMode = $('gameMode');
         const stylePicker = $('stylePicker');
         const pickerBox = $('stylePickerBox');
         const selectedTags = [];   // ON のチップの英語タグ (選んだ順)
@@ -199,6 +203,7 @@
         function clearSelections() {
             selectedTags.length = 0;
             loopMode.checked = false;
+            gameMode.checked = false;
             refreshChips();
         }
         // 保存済みのキャプション(結合後の文字)を、基本キャプション + チップ・ループの選択に分け直す。
@@ -208,18 +213,21 @@
             const tokens = (text || '').split(',').map(t => t.trim()).filter(Boolean);
             const lower = tokens.map(t => t.toLowerCase());
             const loopAll = LOOP_TAGS.every(t => lower.includes(t));
+            const gameAll = GAME_TAGS.every(t => lower.includes(t.toLowerCase()));
             const rest = [];
             tokens.forEach(t => {
                 const k = t.toLowerCase();
                 if (loopAll && LOOP_TAGS.includes(k)) return;
+                if (gameAll && GAME_TAGS.some(g => g.toLowerCase() === k)) return;
                 if (chipByLower.has(k)) { if (!hasSelected(t)) selectedTags.push(chipByLower.get(k)); return; }
                 rest.push(t);
             });
             loopMode.checked = loopAll;
+            gameMode.checked = gameAll;
             baseCaption = rest.join(', ');
             refreshChips();
             // すでに選択条件(チップ・ループ)がある場合は、「スタイル・楽器を選んで追加」を開いた状態にする
-            if (selectedTags.length > 0 || loopMode.checked) pickerBox.open = true;
+            if (selectedTags.length > 0 || loopMode.checked || gameMode.checked) pickerBox.open = true;
         }
         // 生成に使うキャプション = キャプション欄の文字 + 選んだチップ + ループ向け (キャプション欄にすでにあるタグは重複させない)
         function buildCaption() {
@@ -229,10 +237,12 @@
             selectedTags.forEach(add);
             // ループ向けのチェックがあるか、歌詞なし (= BGM) のとき、ループ向けのタグを足す
             //   (実験で、ループ向けのタグが音量を一定にして、途中の音の途切れを減らした。BGM 向けの別のタグは効果がなかった)
-            if (loopMode.checked || isInstrumental()) LOOP_TAGS.forEach(add);
+            if (gameMode.checked) GAME_TAGS.forEach(add);
+            if (loopMode.checked || gameMode.checked || isInstrumental()) LOOP_TAGS.forEach(add);
             return parts.join(', ');
         }
         on(loopMode, 'change', () => hide(mergedBox));
+        on(gameMode, 'change', () => hide(mergedBox));
         // 統合された内容を見る (見るだけ。押すたびに今の内容を表示 / もう一度押すと閉じる)
         on(btnMerged, 'click', () => {
             if (getComputedStyle(mergedBox).display !== 'none') { hide(mergedBox); return; }
@@ -273,7 +283,8 @@
             try {
                 const r = await api.post('/api/styleTags', {
                     caption: buildCaption(), idea: idea.value,
-                    instrumental: instrumental.checked || lyrics.value.trim() === ''
+                    instrumental: instrumental.checked || lyrics.value.trim() === '',
+                    game: gameMode.checked
                 });
                 // 提案されたチップを ON にする (キャプション欄は書き換えない)
                 r.tags.forEach(t => { if (!hasSelected(t)) selectedTags.push(t); });
@@ -391,7 +402,7 @@
             // 1) 英語のキャプション (AI アシスト)。歌詞・長さ・歌唱言語は、画面の入力欄の値をそのまま使う (上書きしない)
             if (text && !assistDone) {
                 genStage.textContent = 'AI が曲のスタイルを考えています...';
-                const r = await api.post('/api/assist', { idea: text, instrumental: isInstrumental() });
+                const r = await api.post('/api/assist', { idea: text, instrumental: isInstrumental(), game: gameMode.checked });
                 if (genAborted) return;
                 baseCaption = r.caption;
                 assistDone = true; assistIdea = text;
@@ -402,7 +413,8 @@
                 try {
                     const r = await api.post('/api/styleTags', {
                         caption: buildCaption(), idea: idea.value,
-                        instrumental: instrumental.checked || lyrics.value.trim() === ''
+                        instrumental: instrumental.checked || lyrics.value.trim() === '',
+                    game: gameMode.checked
                     });
                     if (genAborted) return;
                     r.tags.forEach(t => { if (!hasSelected(t)) selectedTags.push(t); });
@@ -593,7 +605,7 @@
         // 入力欄が、最後に入れた/生成した内容から変わっているか (変わっていたら、履歴の行クリックで確認を出す)
         let cleanSnap = '';
         function snapshot() {
-            return JSON.stringify([form('form'), idea.value, lyrics.value, instrumental.checked, loopMode.checked, selectedTags.slice()]);
+            return JSON.stringify([form('form'), idea.value, lyrics.value, instrumental.checked, loopMode.checked, gameMode.checked, selectedTags.slice()]);
         }
         function markClean() { cleanSnap = snapshot(); }
         const isDirty = () => snapshot() !== cleanSnap;

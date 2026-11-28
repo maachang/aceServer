@@ -14,5 +14,7 @@ module.exports = {
         }
     },
     // 歌詞なし (BGM) として作る場合 true (任意)
-    instrumental: { type: 'boolean', default: false }
+    instrumental: { type: 'boolean', default: false },
+    // ゲームBGM として作る場合 true (映画・ドラマ風を避ける)
+    game: { type: 'boolean', default: false }
 };

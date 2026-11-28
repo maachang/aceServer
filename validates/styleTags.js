@@ -22,5 +22,7 @@ module.exports = {
         type: 'boolean',
         required: false,
         default: false
-    }
+    },
+    // ゲームBGM として作る場合 true (映画・ドラマ風を避ける)
+    game: { type: 'boolean', default: false }
 };

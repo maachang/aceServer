@@ -1,7 +1,7 @@
 /**
  * 楽曲設定アシスト API
  * POST /api/assist
- * body: { idea: "日本語で作りたい曲のイメージ", instrumental?: true (歌詞なし=BGM として作る) }
+ * body: { idea: "日本語で作りたい曲のイメージ", instrumental?: true (歌詞なし=BGM として作る), game?: true (ゲームBGM として作る) }
  * 応答: { caption(英語), lyrics, duration, vocal_language, explanation }
  *   → 画面側でプレビュー・編集してから /api/generate に渡す (この API 自体は生成しない)
  */
@@ -17,7 +17,7 @@ exports.handler = async function() {
     }
 
     try {
-        return { success: true, ...(await songAssist.assistSong(checkResult.data.idea, { instrumental: !!checkResult.data.instrumental })) };
+        return { success: true, ...(await songAssist.assistSong(checkResult.data.idea, { instrumental: !!checkResult.data.instrumental, game: !!checkResult.data.game })) };
     } catch (e) {
         $response.status(500);
         return { success: false, error: e.message };

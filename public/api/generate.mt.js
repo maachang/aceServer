@@ -25,6 +25,17 @@ setInterval(() => {
 /**
  * 生成本体 (バックグラウンド実行)
  */
+// 歌詞なし ([Instrumental] だけ) のとき、ace-server へは曲の構成の印を渡す
+//   (実験: 4 曲ずつの比較で、途中の無音が 今のまま 1 曲 → 構成の印あり 0 曲。保存する歌詞は [Instrumental] のまま)
+const DEFAULT_INSTRUMENTAL_LYRICS = '[Verse - instrumental]\n[Chorus - instrumental]\n[Verse - instrumental]\n[Chorus - instrumental]';
+function lmLyrics(lyrics, conf) {
+    const l = lyrics || '';
+    if (!/^\s*\[instrumental\]\s*$/i.test(l)) return l;
+    const v = conf && conf.instrumentalLyrics;
+    if (v === false) return l;   // false で無効 (今までどおり [Instrumental] のまま)
+    return typeof v === 'string' && v.trim() ? v : DEFAULT_INSTRUMENTAL_LYRICS;
+}
+
 async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
     const ac = task.abortController;
     // 生成全体のタイムアウト (/lm と /synth の合計)。超えたら中断し、ace-server のジョブも中断する
@@ -42,7 +53,7 @@ async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
         task.stage = 'lm';
         const lmReq = {
             caption: params.caption,
-            lyrics: params.lyrics || '',
+            lyrics: lmLyrics(params.lyrics, conf),
             vocal_language: params.vocal_language || '',
             duration: params.duration || 0,
             seed: params.seed !== undefined ? params.seed : -1
