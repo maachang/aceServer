@@ -5,6 +5,7 @@
  * GET  /api/songs?music=123          : 123 が属する音楽の全ての版(古い順) → { root_id, items }
  *   ※ 一覧(上の GET /api/songs)は「1つの音楽につき1件」(編集版は含めない)
  * POST /api/songs  { action: "updateMemo", id, memo } : メモ更新 → { data }
+ * POST /api/songs  { action: "updateStars", id, stars(0〜5) } : 星評価更新 → { data }
  * POST /api/songs  { action: "updateTitle", id, title } : タイトル更新 → { data }
  */
 exports.handler = async function() {
@@ -32,6 +33,20 @@ exports.handler = async function() {
                     return { success: false, error: '楽曲が見つかりません' };
                 }
                 return { success: true, data: t, message: 'タイトルを保存しました' };
+            }
+            if (body.action === 'updateStars') {
+                const starsSchema = $loadLib('validates/stars.js');
+                const sr = validate.check(body, starsSchema);
+                if (!sr.valid) {
+                    $response.status(400);
+                    return { success: false, error: sr.errors[0].message, errors: sr.errors };
+                }
+                const st = songModel.updateStars(sr.data.id, sr.data.stars);
+                if (!st) {
+                    $response.status(404);
+                    return { success: false, error: '楽曲が見つかりません' };
+                }
+                return { success: true, data: st, message: '星を保存しました' };
             }
             if (body.action !== 'updateMemo') {
                 $response.status(400);

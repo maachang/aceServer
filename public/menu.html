@@ -10,6 +10,7 @@
     <script src="/js/header.js"></script>
     <script src="/js/toast.js"></script>
     <script src="/js/styleTags.js"></script>
+    <script src="/js/stars.js"></script>
 </head>
 <body>
     <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
@@ -57,6 +58,7 @@
             return html`
             <div class="song-card" data-action="open" data-id="${s.root_id}">
                 <div class="${s.title ? 'card-title' : 'card-caption'}">${s.title || s.idea || s.caption}</div>
+                ${s.best_stars ? raw(html`<div class="card-stars" title="この音楽の中の最高評価">${raw(starsView(s.best_stars))}</div>`) : ''}
                 ${s.memo ? raw(html`<div class="card-memo">📝 ${s.memo}</div>`) : ''}
                 ${lyrics ? raw(html`<div class="card-lyrics">${lyrics}</div>`) : ''}
                 <div class="meta">
@@ -119,6 +121,10 @@
             return html`
                 <div class="meta"><span>${fmtDate(v.created_at)}</span><span>生成 ${(v.generation_time_ms / 1000).toFixed(1)}秒</span></div>
                 <audio controls src="/api/songFile?id=${v.id}"></audio>
+                <div class="detail-section">
+                    <h4>⭐ この版の評価 <span class="hint" id="starStatus">(同じ星をもう一度押すと外れます)</span></h4>
+                    ${raw(starsHtml(v.stars, v.id))}
+                </div>
                 ${v.idea ? raw(html`<div class="detail-section"><h4>作りたい曲のイメージ (AI アシストの入力)</h4><div class="detail-text">${v.idea}</div></div>`) : ''}
                 <div class="detail-section">
                     <h4>この版の設定</h4>
@@ -149,6 +155,7 @@
                 return html`<div class="ver-row ${v.id === verId ? 'active' : ''}" data-action="pick-version" data-id="${v.id}">
                     <span class="ver-no">${i === 0 ? '最新' : '版 ' + (n - i)}</span>
                     <span>${fmtDate(v.created_at)}</span>
+                    ${raw(starsView(v.stars))}
                     <span class="ver-sum">${summary}</span>
                 </div>`;
             }).join('');
@@ -267,6 +274,24 @@
         on(songModalBox, 'click', '[data-action="close"]', closeModal);
         on(document, 'keydown', (e) => { if (e.key === 'Escape' && currentId) closeModal(); });
 
+
+        // 星評価 (版ごと)
+        on(songModalBox, 'click', '[data-action="set-star"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            const v = versions.find(x => x.id === id);
+            if (!v) return;
+            const stars = nextStars(v.stars || 0, Number(el.dataset.stars));
+            try {
+                const r = await api.post('/api/songs', { action: 'updateStars', id, stars });
+                v.stars = r.data.stars;
+                $('verList').innerHTML = versionListHtml();
+                el.closest('.stars').outerHTML = starsHtml(v.stars, id);
+                $('starStatus').textContent = '✔ 保存しました';
+                load();   // 一覧のカードにも反映
+            } catch (err) {
+                showToast('星の保存に失敗しました: ' + err.message, 'error');
+            }
+        });
 
         // メモ保存
         on(songModalBox, 'click', '[data-action="save-memo"]', async (e, el) => {

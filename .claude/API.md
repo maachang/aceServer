@@ -22,6 +22,7 @@ DDL は `schema/songs.sql`。主な項目:
 | `inference_steps` / `guidance_scale` / `shift` | turbo 固定値（`conf/aceServer.json` の `defaults`） |
 | `audio_path` / `audio_format` | `data/audio/` 内ファイル名 / `mp3` か `wav` |
 | `parent_id` | 編集元の曲 ID（なければ null） |
+| `stars` | 版ごとの星評価（0=未評価 / 1〜5） |
 | `idea` / `title` / `memo` | アシスト入力の日本語イメージ / タイトル / メモ |
 | `generation_time_ms` / `created_at` / `updated_at` | 生成時間 / 日時 |
 
@@ -44,12 +45,13 @@ DDL は `schema/songs.sql`。主な項目:
 
 ### GET /api/songs — 一覧（1音楽1件）
 - query: `keyword`(title/idea/caption/lyrics/generated_lyrics/memo を部分一致) / `limit`(既定20, 1〜120) / `offset`
-- 応答: `{ success, items, total, limit, offset }`。items は最新版の内容に `root_id`・`version_count` を足し、`title`/`memo`/`idea` は最初の曲のもの。
+- 応答: `{ success, items, total, limit, offset }`。items は最新版の内容に `root_id`・`version_count` を足し、`title`/`memo`/`idea` は最初の曲のもの。`best_stars` はその音楽の全版のうち最高の星（0〜5）。
 
 ### GET /api/songs?id=N — 単一取得 → `{ success, data }`
 ### GET /api/songs?music=N — N が属する音楽の全版（古い順）→ `{ success, root_id, items }`
 ### POST /api/songs — 更新
 - `{ action: "updateMemo", id, memo }`（memo ≤1000）→ `{ success, data, message }`
+- `{ action: "updateStars", id, stars }`（stars は 0〜5 の整数。0=未評価。`validates/stars.js`）→ 同上
 - `{ action: "updateTitle", id, title }`（title ≤100）→ 同上
 - それ以外の action は 400。
 

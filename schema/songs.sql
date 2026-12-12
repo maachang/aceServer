@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS songs (
     idea TEXT DEFAULT '',                -- AI アシストに入力した「作りたい曲のイメージ」(日本語。一覧の見出し・編集時の復元に使う)
     title TEXT DEFAULT '',               -- 曲のタイトル (任意。一覧・詳細に表示・検索対象)
     memo TEXT DEFAULT '',                -- 履歴ごとの自由メモ (一覧に表示・検索対象)
+    stars INTEGER DEFAULT 0,             -- 履歴(版)ごとの星評価 0=未評価 / 1〜5
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

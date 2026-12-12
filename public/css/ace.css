@@ -98,3 +98,12 @@ pre.lyrics { white-space: pre-wrap; background: #f1f5f9; border-radius: 6px; pad
 .ver-row.active { background: #eff6ff; border-color: #93c5fd; }
 .ver-no { font-weight: 600; min-width: 44px; }
 .ver-sum { color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 星評価 (5段階) */
+.stars { display: inline-flex; gap: 2px; vertical-align: middle; }
+.star { border: 0; background: none; padding: 0 1px; font-size: 22px; line-height: 1; color: #cbd5e1; cursor: pointer; }
+.star.on { color: #f59e0b; }
+.star:hover { color: #fbbf24; }
+.stars-view { color: #f59e0b; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+.stars-view .off { color: #e2e8f0; }
+.card-stars { margin-bottom: 4px; }

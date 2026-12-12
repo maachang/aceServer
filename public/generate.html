@@ -10,6 +10,7 @@
     <script src="/js/header.js"></script>
     <script src="/js/toast.js"></script>
     <script src="/js/styleTags.js"></script>
+    <script src="/js/stars.js"></script>
 </head>
 <body>
     <header data-current-page="generate" data-sub-title="楽曲生成"></header>
@@ -532,6 +533,7 @@
                     <div class="h-name ${s.title ? '' : 'untitled'}" data-id="${s.id}">${s.title || s.idea || s.caption}</div>
                     <div class="h-meta">
                         <span>${fmtDate(s.created_at)}</span>
+                        ${raw(starsView(s.stars))}
                         ${s.memo ? raw(html`<span title="${s.memo}">📝</span>`) : ''}
                         ${s.parent_id ? raw(html`<span title="#${s.parent_id} から編集">↳</span>`) : ''}
                     </div>
@@ -724,6 +726,10 @@
                     <span>${fmtDate(s.created_at)}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
                 </div>
                 <audio controls src="/api/songFile?id=${s.id}"></audio>
+                <div class="detail-section">
+                    <h4>⭐ 評価 <span class="hint" id="starStatus">(同じ星をもう一度押すと外れます)</span></h4>
+                    ${raw(starsHtml(s.stars, s.id))}
+                </div>
                 ${raw(parentLine)}
 
                 <div class="detail-section">
@@ -859,6 +865,21 @@
         on(document, 'keydown', (e) => { if (e.key === 'Escape' && currentId) closeModal(); });
 
         on(songModalBox, 'click', '[data-action="open-parent"]', (e, el) => { e.preventDefault(); openModal(Number(el.dataset.id)); });
+
+        // 星評価
+        on(songModalBox, 'click', '[data-action="set-star"]', async (e, el) => {
+            const id = Number(el.dataset.id);
+            const stars = nextStars((songsById[id] || {}).stars || 0, Number(el.dataset.stars));
+            try {
+                const r = await api.post('/api/songs', { action: 'updateStars', id, stars });
+                songsById[id] = r.data;
+                el.closest('.stars').outerHTML = starsHtml(r.data.stars, id);
+                $('starStatus').textContent = '✔ 保存しました';
+                renderHistory();   // 履歴にも反映
+            } catch (err) {
+                showToast('星の保存に失敗しました: ' + err.message, 'error');
+            }
+        });
 
         // メモ保存
         on(songModalBox, 'click', '[data-action="save-memo"]', async (e, el) => {
