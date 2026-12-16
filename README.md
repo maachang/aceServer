@@ -117,9 +117,22 @@ acestep.cpp をビルドして `ace-server` を起動します（詳細は [aces
 }
 ```
 
-環境ごとに値を変える場合は `conf/aceServer.local.json`（Git 管理外）を作成すると、ローカル値が優先されます。
+環境ごとに値を変える場合は `conf/aceServer.local.json`（Git 管理外）を作成すると、ローカル値が優先されます（`.local.json` があるときは、それだけが読まれます。`conf/aceServer.json` とのマージはされません）。
+
+#### 音楽生成サーバの切り替え（acestep.cpp / audio.cpp）
+画面の **「⚙ server設定」**（`/server.html`）で、音楽生成に使うサーバを選べます。保存すると `conf/aceServer.local.json` に書かれ、再起動なしで次の生成から有効になります（生成中は変更できません）。
+
+- **acestep.cpp**（既定）: 上記の ace-server。歌詞・BPM・調を補ってから音声を作ります。
+- **audio.cpp**（[0xShug0/audio.cpp](https://github.com/0xShug0/audio.cpp) の `audiocpp_server`）: `POST /v1/tasks/run` 1 回で音声を作ります。接続先とモデル id（audio.cpp の設定で決めた id）を入力します。歌詞・BPM・調の自動補完はなく、歌詞が空のときはインスト曲になります。音声は WAV で届くため、ffmpeg で mp3 に変換して保存します（ffmpeg が無いときは WAV のまま）。
+
+```jsonc
+"engine": "audiocpp",
+"audiocpp": { "baseUrl": "http://127.0.0.1:8080", "model": "ace", "numInferenceSteps": 15 }  // numInferenceSteps は省略可 (audio.cpp の既定)
+```
 
 ### 3. LLM を設定する（AI アシスト・英語変換を使う場合）
+外部サーバーでは、**モデルの世代**（Qwen3.6 向け / Qwen4 向け）を選べます。Qwen4 のように答えの前に「考えごと」を出すモデルでは、Qwen4 向けを選ぶと推論 OFF で送り、Qwen4 向けのプロンプトを使います（ローカル ONNX・OpenAI には影響しません）。
+
 `/models.html` から次のいずれかを設定します（未設定でも楽曲生成自体は使えます）。
 
 - **外部 OpenAI 互換サーバー**: llama.cpp server / Ollama / LM Studio 等の `endpoint`（例: `http://localhost:8080/v1`）とモデル名を入力し、接続テストで確認します。

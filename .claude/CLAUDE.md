@@ -303,7 +303,7 @@ maachang の `*.mt.js` / `*.mt.html` (JHTML) / `filter.mt.js` 内では以下の
 
 # あえてやってないこと
 
-- **複数 ace-server の切り替え**: 接続先は `conf/aceServer.json` の `baseUrl` 1 つのみ（sdServer の `sdServers` に相当する機能は作らない）。
+- **複数 ace-server の切り替え**: 接続先は、サーバの種類（acestep.cpp / audio.cpp）ごとに 1 つのみ（sdServer の `sdServers` に相当する機能は作らない）。種類の切り替えは「server設定」画面（`/server.html`、`conf.engine`）。
 - **歌詞の翻訳**: 英語化の対象はキャプションのみ。歌詞は歌唱言語（`vocal_language`）のまま扱い、翻訳しない。
 - **アシスト結果での自動生成・自動英訳**: アシストや英語変換は入力欄への反映（プレビュー）までで、確認・編集前に自動で生成しない。生成ボタン押下時の自動英訳もしない。
 - **生成パラメータの画面入力**: `inference_steps` / `guidance_scale` / `shift` は turbo プリセット固定（`conf/aceServer.json` の `defaults`）。画面から変更できるのは caption / lyrics / duration / vocal_language / seed のみ。
@@ -312,6 +312,10 @@ maachang の `*.mt.js` / `*.mt.html` (JHTML) / `filter.mt.js` 内では以下の
 - **音声の `public/` 配置**: 生成音声は `data/audio/` に保存し、`/api/songFile` 経由でのみ配信する。
 
 # 未対応・残課題(随時更新)
+
+- 外部 LLM の「モデルの世代」（LLM設定。`conf/llm*.json` の `external.profile` = `qwen3.6`（既定）/`qwen4`）: Qwen4-35B-A3B は答えの前に考えごと(reasoning)を出し、上限の短い呼び出し（タイトル作成など）で答えが空になった。`qwen4` を選ぶと推論 OFF（`enable_thinking:false`）で送り、`lib/songAssist.js` で、(1) Qwen4 向けの追加プロンプト（日本語に中国語・ローマ字を混ぜない指示、タイトルの形式）、(2) 出力の日本語の崩れ（日本語で使わない中国語の字、ハングル等、崩れた記号、ローマ字の歌詞、中国語の語の小さな一覧）を検出したら、指摘をつけて 1 回だけ書き直しを頼む（書き直しが読めない・悪化したときは元の答え）、を行う。推論 OFF で 5 機能（英語変換・アシスト・タイトル・スタイル提案・見直し）は動作確認済み。追加プロンプトだけでは混入が減らなかったが、書き直しを入れたアシスト 15 回では、検出できる混入は最終出力に残らなかった（書き直しが起きたのは 17 回中 3〜8 回）。**中国語の語の一覧（`慢拍` `慢速`）は、見つけたものを足しただけで網羅ではない**ため、字が日本語と共通の中国語の語は、すり抜けることがある。Qwen3.6 向け・ローカル・OpenAI の動きは変えていない。
+
+- audio.cpp 対応（`conf.engine = "audiocpp"`、`lib/audiocppClient.js`）は、audio.cpp の API 仕様書（`app/server/api.md`）を根拠に実装し、偽サーバ（仕様どおりの JSON を返すもの）で、生成・mp3 変換・保存・再生・設定画面の API まで確認済み。**実際の audio.cpp サーバ（ace_music）での動作は未確認**。未確認の点: モデル id の実際の値、`seed` / `language` / `lyrics` の受け付け方、`num_inference_steps` の既定、生成時間、歌詞を空にしたときのインスト化、中断できない（通信を切るだけ）ときの挙動。画面（`/server.html`）のブラウザ操作確認も未実施。
 
 - 生成した音声の最初と最後の無音は、保存前に ffmpeg で自動カットする（`lib/audioTrim.js`、`conf/aceServer.json` の `trimSilence`）。ffmpeg が無い・失敗したときは元の音声のまま。閾値 −35 dB と、切る長さの上限（全体の25%）は、保存済み 17 曲での確認で決めた値で、他の曲での誤判定は未確認。
 

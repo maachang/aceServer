@@ -153,7 +153,7 @@
         } = refs('idea', 'assistNote', 'btnAssist', 'lyrics', 'instrumental', 'duration', 'vocal_language',
             'btnMerged', 'mergedBox', 'mergedText',
             'btnGenerate', 'btnCancel', 'genOverlay', 'genTimer', 'genStage', 'editBanner');
-        const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', save: '保存中' };
+        const STAGE_LABEL = { lm: '歌詞・曲情報を生成中 (1/2)', synth: '音声を合成中 (2/2)', gen: '音声を生成中', save: '保存中' };
         // 歌詞の有無: 歌詞を入力するとチェックが外れて歌詞あり、空欄 or チェックありは歌詞なし([Instrumental])
         function setLyrics(text) {
             const t = (text || '').trim();

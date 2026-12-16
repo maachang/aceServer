@@ -32,10 +32,13 @@ DDL は `schema/songs.sql`。主な項目:
 - body（`validates/song.js`）: `caption`(必須, ≤2000) / `lyrics`(≤8000, 空=LLMが作る, `[Instrumental]`=歌詞なし) / `duration`(0〜600秒, 0=自動) / `vocal_language`(≤10) / `idea`(≤2000) / `title`(≤100) / `seed`(整数, -1=ランダム) / `parent_id`(編集元ID。存在しなければ無視)
 - 応答: `{ success, taskId, status: "running" }`
 - 別の生成が実行中なら 409（ace-server は 1 ジョブずつ）。
-- 内部: ace-server `/lm` → `/synth` → 無音カット(`lib/audioTrim.js`) → 保存。タイムアウトは `conf.timeoutMs`。
+- 内部（`conf.engine` で切り替え。下の「server設定」）:
+  - `acestep`（既定）: ace-server `/lm` → `/synth` → 無音カット(`lib/audioTrim.js`) → 保存。
+  - `audiocpp`: audio.cpp `POST /v1/tasks/run` 1 回（WAV）→ 無音カット → ffmpeg で mp3 変換（ffmpeg が無い・失敗したときは WAV のまま保存）→ 保存。歌詞・BPM・調の補完は無く、`generated_*` / `bpm` / `keyscale` / `timesignature` は空、`guidance_scale` / `shift` は 0。歌詞が空または `[Instrumental]` のときは歌詞を渡さない（audio.cpp は歌詞なし＝インスト）。`seed`=-1 のときは aceServer が乱数を決めて渡し、保存する。
+  - タイムアウトは `conf.timeoutMs`。
 
 ### GET /api/generate?taskId=xxx — 進捗確認（ポーリング）
-- 実行中: `{ success, taskId, status: "running", stage: "lm"|"synth"|"save", elapsedMs, elapsedSec }`
+- 実行中: `{ success, taskId, status: "running", stage: "lm"|"synth"|"save"（audio.cpp は "gen"|"save"）, elapsedMs, elapsedSec }`
 - 完了: `{ success, taskId, status: "completed", data: <曲データ>, trim?: {before_sec, after_sec} }`
 - 失敗: `{ success: false, status: "failed", error }`
 - 不明/期限切れ(完了後30分で破棄): 404
@@ -88,14 +91,21 @@ DDL は `schema/songs.sql`。主な項目:
 | `switch` | `modelId` | ローカルモデルの切替・ロード |
 | `add` | `modelId`, `name?`, `description?`, `dtype?`(既定 q4), `task?` | モデル登録 |
 | `switchProvider` | `provider` (`local`/`external`/`openai`) | LLM 提供元の切替 |
-| `saveExternal` | 外部 LLM の設定 | 外部 LLM サーバ設定の保存 |
+| `saveExternal` | `endpoint`, `model`, `apiKey?`, `profile?`(`qwen3.6`(既定)/`qwen4`) | 外部 LLM サーバ設定の保存。`profile=qwen4` のときは、LLM へ `chat_template_kwargs.enable_thinking=false`（推論 OFF）を付けて送り、Qwen4 向けの追加プロンプト（`lib/songAssist.js`）を使う。外部サーバーのときだけ有効（local / openai は常に従来どおり）。GET の `external.profile` で取得 |
 | `saveOpenAI` | OpenAI の設定 | OpenAI 設定の保存 |
-| `testConnection` | 接続設定 | 接続テスト（失敗は 400） |
+| `testConnection` | 接続設定（外部は `profile` も） | 接続テスト（失敗は 400） |
 | `fetchModels` | 接続設定 | リモートのモデル一覧取得（失敗は 400） |
 | `deleteCache` | `modelId` | ダウンロード済みキャッシュのみ削除 |
 | `delete` | `modelId`, `deleteCache?`(true で実体も) | モデル設定の削除 |
 
 - `modelId`/`provider` 欠落は 400。未知の action や GET/POST 以外は 405。
+
+## server設定 `/api/serverConfig`（音楽生成サーバの切り替え）
+
+- GET → `{ success, data: { engine: "acestep"|"audiocpp", acestepBaseUrl, audiocppBaseUrl, audiocppModel, audiocppSteps } }`
+- POST `?action=save`（または body の `action`）: 保存。すぐ有効（再起動不要）。`conf/aceServer.local.json` に、有効な設定全体へ変更を重ねて書く。生成中は 409。`audiocpp` を選ぶときは接続先とモデル id が必須（400）。
+- POST `?action=test`: 入力された接続先へ `GET /health`（audio.cpp はさらに `GET /v1/models` でモデル id の登録も確認）。保存はしない。失敗は 400。
+- body は `validates/serverConfig.js`（`engine` 必須。空欄の項目は未入力扱い）。画面は `/server.html`。
 
 ## その他
 
@@ -113,6 +123,17 @@ DDL は `schema/songs.sql`。主な項目:
 | `GET /job?id=&result=1` | 結果。`/lm` は JSON 配列、`/synth` は multipart/mixed（`audio/*` パートを取り出す） |
 | `POST /job?id=&cancel=1` | ジョブ中断（失敗・タイムアウト・キャンセル時に呼ぶ） |
 | `GET /health` | 稼働確認 |
+
+## 外部 API: audio.cpp（audiocpp_server）
+
+接続先・モデル id は `conf/aceServer.json` の `audiocpp`（`baseUrl` / `model` / `numInferenceSteps?`）。クライアントは `lib/audiocppClient.js`。仕様の根拠は audio.cpp の `app/server/api.md`（写し: `docs/audio.cpp_api.md`）。
+
+| 呼び出し | 用途 |
+|---|---|
+| `POST /v1/tasks/run` | `{ model, request: { text, lyrics?, language, seed, duration_sec?, num_inference_steps? }, busy_timeout_ms }`。同期。結果 JSON の `audio` が base64 の WAV |
+| `GET /health` / `GET /v1/models` | 稼働確認 / 登録済みモデル id（接続テストで使用） |
+
+- ジョブ状態の確認・中断用の API は無い。タイムアウト・キャンセル時は通信を切るだけで、audio.cpp 側で動いている生成は止まらないことがある。
 
 ## 実装上の注意（API を触るとき）
 

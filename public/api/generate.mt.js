@@ -4,7 +4,9 @@
  * GET  /api/generate?taskId=xxx       : 生成ステータス確認
  * POST /api/generate (action:cancel)  : 生成キャンセル
  *
- * 内部処理: ace-server の /lm (歌詞・メタ生成) → /synth (音声化) の 2 段階。
+ * 内部処理 (conf.engine で切り替え。server設定画面から変更):
+ *   acestep (既定): ace-server の /lm (歌詞・メタ生成) → /synth (音声化) の 2 段階。
+ *   audiocpp      : audio.cpp の POST /v1/tasks/run 1 回 (WAV) → 無音カット → mp3 変換。歌詞・BPM などの補完は無い。
  */
 
 // グローバルタスク管理マップ
@@ -36,70 +38,107 @@ function lmLyrics(lyrics, conf) {
     return typeof v === 'string' && v.trim() ? v : DEFAULT_INSTRUMENTAL_LYRICS;
 }
 
-async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
+async function runTask(task, conf, params, aceClient, songModel, audioTrim, audiocppClient) {
+    const engine = conf.engine === 'audiocpp' ? 'audiocpp' : 'acestep';
+    const serverName = engine === 'audiocpp' ? 'audio.cpp' : 'ace-server';
     const ac = task.abortController;
     // 生成全体のタイムアウト (/lm と /synth の合計)。超えたら中断し、ace-server のジョブも中断する
     const timeoutMs = conf.timeoutMs !== undefined ? conf.timeoutMs : 600000;
     const timer = timeoutMs > 0 ? setTimeout(() => {
-        console.log(`[generate.mt.js] timed out after ${timeoutMs}ms. Canceling ace-server job...`);
+        console.log(`[generate.mt.js] timed out after ${timeoutMs}ms. Canceling ${serverName} job...`);
         task.timedOut = true;
         try { ac.abort(new Error('TIMEOUT')); } catch (e) {}
         if (task.jobId) aceClient.cancelJob(conf, task.jobId);
     }, timeoutMs) : null;
     try {
-        const defaults = conf.defaults || {};
-
-        // ---- 1) /lm : 歌詞・メタ情報・オーディオコード生成 ----
-        task.stage = 'lm';
-        const lmReq = {
-            caption: params.caption,
-            lyrics: lmLyrics(params.lyrics, conf),
-            vocal_language: params.vocal_language || '',
-            duration: params.duration || 0,
-            seed: params.seed !== undefined ? params.seed : -1
-        };
-        task.jobId = await aceClient.startJob(conf, '/lm', lmReq, ac.signal);
-        await aceClient.waitDone(conf, task.jobId, ac.signal);
-        const lmRes = await aceClient.getResult(conf, task.jobId, ac.signal);
-        const lmArr = await lmRes.json();
-        if (!Array.isArray(lmArr) || !lmArr[0]) {
-            throw new Error('/lm の結果が空でした');
-        }
-        const lm = lmArr[0];
-
-        // ---- 2) /synth : 音声化 (turbo プリセット固定) ----
-        task.stage = 'synth';
-        const synthReq = Object.assign({}, lm, {
-            inference_steps: defaults.inference_steps,
-            guidance_scale: defaults.guidance_scale,
-            shift: defaults.shift,
-            output_format: defaults.output_format || 'mp3'
-        });
-        task.jobId = await aceClient.startJob(conf, '/synth', synthReq, ac.signal);
-        await aceClient.waitDone(conf, task.jobId, ac.signal);
-        const synthRes = await aceClient.getResult(conf, task.jobId, ac.signal);
-        const contentType = synthRes.headers.get('content-type') || '';
-        const buf = Buffer.from(await synthRes.arrayBuffer());
-
-        // multipart/mixed から音声パート (audio/*) を取り出す。単一音声ならそのまま使う
         let audio = null;
-        if (/multipart\//i.test(contentType)) {
-            const parts = aceClient.parseMultipart(buf, contentType);
-            audio = parts.find(p => /^audio\//i.test(p.headers['content-type'] || ''));
-            audio = audio ? audio.body : null;
-        } else if (/^audio\//i.test(contentType)) {
-            audio = buf;
-        }
-        if (!audio || audio.length === 0) {
-            throw new Error('/synth の結果から音声データを取得できませんでした');
+        let lm = {};
+        let synthReq = {};
+        let format = 'mp3';
+        let serverUrl = conf.baseUrl;
+
+        if (engine === 'audiocpp') {
+            // ---- audio.cpp : 1 回の呼び出しで音声まで作る (WAV で返る。保存前に mp3 へ変換する) ----
+            const acfg = conf.audiocpp || {};
+            task.stage = 'gen';
+            serverUrl = acfg.baseUrl;
+            // seed: 指定なし(-1)のときは、再現できるよう乱数 (0〜4294967295) を決めて渡す
+            const seed = params.seed !== undefined && params.seed >= 0 ? params.seed : require('node:crypto').randomInt(0, 4294967296);
+            const req = {
+                text: params.caption,
+                language: params.vocal_language || 'auto',
+                seed
+            };
+            // 歌詞なし ([Instrumental]) は、audio.cpp では歌詞を渡さない (歌詞が空 = インスト)
+            if (!/^\s*\[instrumental\]\s*$/i.test(params.lyrics || '') && (params.lyrics || '').trim()) req.lyrics = params.lyrics;
+            if (params.duration > 0) req.duration_sec = params.duration;
+            if (acfg.numInferenceSteps) req.num_inference_steps = acfg.numInferenceSteps;
+            const r = await audiocppClient.run(acfg, req, { timeoutMs, signal: ac.signal });
+            audio = r.wav;
+            lm = { seed };
+            synthReq = { inference_steps: acfg.numInferenceSteps || 0, guidance_scale: 0, shift: 0 };
+            format = 'wav';
+        } else {
+            const defaults = conf.defaults || {};
+
+            // ---- 1) /lm : 歌詞・メタ情報・オーディオコード生成 ----
+            task.stage = 'lm';
+            const lmReq = {
+                caption: params.caption,
+                lyrics: lmLyrics(params.lyrics, conf),
+                vocal_language: params.vocal_language || '',
+                duration: params.duration || 0,
+                seed: params.seed !== undefined ? params.seed : -1
+            };
+            task.jobId = await aceClient.startJob(conf, '/lm', lmReq, ac.signal);
+            await aceClient.waitDone(conf, task.jobId, ac.signal);
+            const lmRes = await aceClient.getResult(conf, task.jobId, ac.signal);
+            const lmArr = await lmRes.json();
+            if (!Array.isArray(lmArr) || !lmArr[0]) {
+                throw new Error('/lm の結果が空でした');
+            }
+            lm = lmArr[0];
+
+            // ---- 2) /synth : 音声化 (turbo プリセット固定) ----
+            task.stage = 'synth';
+            synthReq = Object.assign({}, lm, {
+                inference_steps: defaults.inference_steps,
+                guidance_scale: defaults.guidance_scale,
+                shift: defaults.shift,
+                output_format: defaults.output_format || 'mp3'
+            });
+            task.jobId = await aceClient.startJob(conf, '/synth', synthReq, ac.signal);
+            await aceClient.waitDone(conf, task.jobId, ac.signal);
+            const synthRes = await aceClient.getResult(conf, task.jobId, ac.signal);
+            const contentType = synthRes.headers.get('content-type') || '';
+            const buf = Buffer.from(await synthRes.arrayBuffer());
+
+            // multipart/mixed から音声パート (audio/*) を取り出す。単一音声ならそのまま使う
+            audio = null;
+            if (/multipart\//i.test(contentType)) {
+                const parts = aceClient.parseMultipart(buf, contentType);
+                audio = parts.find(p => /^audio\//i.test(p.headers['content-type'] || ''));
+                audio = audio ? audio.body : null;
+            } else if (/^audio\//i.test(contentType)) {
+                audio = buf;
+            }
+            if (!audio || audio.length === 0) {
+                throw new Error('/synth の結果から音声データを取得できませんでした');
+            }
+            format = (synthReq.output_format || 'mp3').startsWith('wav') ? 'wav' : 'mp3';
         }
 
         // ---- 3) 保存 ----
         task.stage = 'save';
-        const format = (synthReq.output_format || 'mp3').startsWith('wav') ? 'wav' : 'mp3';
         // 最初と最後の無音を切り取る (ace-server は静かな導入部や、終わりの無音を作ることがあるため。失敗したら元の音声のまま)
         const tr = await audioTrim.trimSilence(audio, format, conf.trimSilence);
         audio = tr.buf;
+        // audio.cpp は WAV で返るため、acestep.cpp の曲 (mp3) と形式をそろえる (ffmpeg が無い・失敗したときは WAV のまま保存)
+        if (engine === 'audiocpp' && format === 'wav') {
+            const mp3 = await audioTrim.wavToMp3(audio);
+            audio = mp3.buf;
+            format = mp3.format;
+        }
         const audioPath = songModel.saveAudioFile(audio, format);
         const generationMs = Date.now() - task.startTime;
         const id = songModel.create({
@@ -118,7 +157,7 @@ async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
             shift: synthReq.shift,
             audio_path: audioPath,
             audio_format: format,
-            server_url: conf.baseUrl,
+            server_url: serverUrl,
             generation_time_ms: generationMs,
             title: params.title || '',
             idea: params.idea || '',
@@ -134,7 +173,7 @@ async function runTask(task, conf, params, aceClient, songModel, audioTrim) {
         if (task.status === 'running') {
             task.status = 'failed';
             task.error = task.timedOut
-                ? `ace-server への音楽生成がタイムアウトしました (${Math.round(timeoutMs / 1000)}秒経過。ace-server のジョブを中断しました)`
+                ? `${serverName} への音楽生成がタイムアウトしました (${Math.round(timeoutMs / 1000)}秒経過。${engine === 'audiocpp' ? '通信を切りました。audio.cpp 側で動いている生成は止まらないことがあります' : 'ace-server のジョブを中断しました'})`
                 : (e.message || String(e));
         }
         // 失敗・中断のときは、ace-server に残ったジョブも中断する (待ち行列を塞がないため)
@@ -151,6 +190,7 @@ exports.handler = async function() {
     const aceClient = $loadLib('aceClient.js');
     const songModel = $loadLib('songModel.js');
     const audioTrim = $loadLib('audioTrim.js');
+    const audiocppClient = $loadLib('audiocppClient.js');
     const conf = $loadConf('aceServer');
 
     const method = $request.method;
@@ -205,7 +245,7 @@ exports.handler = async function() {
         return { success: false, errors: checkResult.errors };
     }
 
-    // ace-server は 1 ジョブずつ処理するため、実行中タスクがあれば受け付けない
+    // 音楽生成サーバ(ace-server / audio.cpp)は 1 ジョブずつ処理するため、実行中タスクがあれば受け付けない
     for (const t of global.__aceTasks.values()) {
         if (t.status === 'running') {
             $response.status(409);
@@ -234,7 +274,7 @@ exports.handler = async function() {
     global.__aceTasks.set(id, task);
 
     // 待たずにバックグラウンド実行 (ブラウザは taskId でポーリング)
-    runTask(task, conf, params, aceClient, songModel, audioTrim);
+    runTask(task, conf, params, aceClient, songModel, audioTrim, audiocppClient);
 
     return { success: true, taskId: id, status: 'running' };
 };

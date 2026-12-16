@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>server設定 - aceServer</title>
+    <link rel="stylesheet" href="/css/common.css">
+    <script src="/jhtml.browser.js"></script>
+    <script src="/js/header.js"></script>
+    <script src="/js/toast.js"></script>
+    <style>
+        .container { max-width: 800px; margin: 0 auto; padding: 24px 16px; }
+        .engine-choice { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+        .engine-choice label { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid #d1d5db; border-radius: 8px; cursor: pointer; font-weight: 600; }
+        .engine-choice label small { display: block; font-weight: 400; color: #6b7280; margin-top: 2px; line-height: 1.5; }
+        .engine-choice input { margin-top: 4px; }
+        .note { font-size: 12px; color: #4b5563; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; line-height: 1.7; margin-bottom: 16px; }
+        .form-group { margin-bottom: 16px; }
+        .test-result-box { margin-top: 16px; padding: 12px 16px; border-radius: 6px; font-size: 13px; display: none; line-height: 1.5; }
+        .ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+        .ng { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+    </style>
+</head>
+<body>
+<header data-current-page="server" data-sub-title="⚙ 音楽生成サーバの設定"></header>
+
+<div class="container">
+    <div class="card">
+        <div class="card-header"><h3 class="card-title">🎼 音楽生成に使うサーバ</h3></div>
+
+        <form id="serverForm">
+            <div class="engine-choice">
+                <label><input type="radio" name="engine" value="acestep">
+                    <span>acestep.cpp (ace-server)
+                        <small>歌詞・BPM・調などを自動で補ってから音声を作ります（2 段階）。</small></span>
+                </label>
+                <label><input type="radio" name="engine" value="audiocpp">
+                    <span>audio.cpp (audiocpp_server)
+                        <small>1 回で音声を作ります。歌詞・BPM・調の自動補完はありません。歌詞を空にするとインスト曲になります。音声は WAV で届くため、保存前に mp3 へ変換します。</small></span>
+                </label>
+            </div>
+
+            <div id="acestepArea" class="form-group">
+                <label for="acestepBaseUrl">acestep.cpp の接続先</label>
+                <input type="text" id="acestepBaseUrl" placeholder="http://192.168.0.231:8085" />
+            </div>
+
+            <div id="audiocppArea">
+                <div class="form-group">
+                    <label for="audiocppBaseUrl">audio.cpp の接続先</label>
+                    <input type="text" id="audiocppBaseUrl" placeholder="http://127.0.0.1:8080" />
+                </div>
+                <div class="form-group">
+                    <label for="audiocppModel">audio.cpp のモデル id</label>
+                    <input type="text" id="audiocppModel" placeholder="例: ace" />
+                    <div style="font-size:12px;color:#6b7280;margin-top:4px;">audio.cpp の設定ファイルで決めた id です（ace_music のモデル）。「接続テスト」で登録済みの id を確認できます。</div>
+                </div>
+                <div class="form-group">
+                    <label for="audiocppSteps">ステップ数（任意）</label>
+                    <input type="number" id="audiocppSteps" min="1" max="200" placeholder="空欄なら audio.cpp の既定値" />
+                </div>
+            </div>
+
+            <div class="note">
+                ・曲の長さ・歌唱言語・シードなど、生成画面で入力する項目はどちらのサーバでも同じです。<br>
+                ・保存するとすぐ有効になります（再起動は不要）。曲を生成している間は変更できません。<br>
+                ・今までに作った曲や、その再生には影響しません。
+            </div>
+
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" id="testBtn" class="btn btn-secondary">🔍 接続テスト</button>
+                <button type="button" id="saveBtn" class="btn btn-success">💾 保存</button>
+            </div>
+            <div id="testResult" class="test-result-box"></div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const { acestepArea, audiocppArea, testBtn, saveBtn, testResult } = jhtml.refs('acestepArea', 'audiocppArea', 'testBtn', 'saveBtn', 'testResult');
+
+    function currentEngine() {
+        return jhtml.form('#serverForm').engine || 'acestep';
+    }
+
+    // 選んでいるサーバの入力欄だけ見せる
+    function syncArea() {
+        const e = currentEngine();
+        if (e === 'audiocpp') { jhtml.hide(acestepArea); jhtml.show(audiocppArea); }
+        else { jhtml.show(acestepArea); jhtml.hide(audiocppArea); }
+    }
+    jhtml.on('#serverForm', 'change', 'input[name="engine"]', syncArea);
+
+    function collect() {
+        const v = jhtml.form('#serverForm');
+        const steps = v.audiocppSteps;
+        return {
+            engine: currentEngine(),
+            acestepBaseUrl: (v.acestepBaseUrl || '').trim(),
+            audiocppBaseUrl: (v.audiocppBaseUrl || '').trim(),
+            audiocppModel: (v.audiocppModel || '').trim(),
+            audiocppSteps: steps ? Number(steps) : undefined
+        };
+    }
+
+    function showResult(ok, text) {
+        testResult.className = 'test-result-box ' + (ok ? 'ok' : 'ng');
+        testResult.textContent = text;
+        jhtml.show(testResult);
+    }
+
+    function errorText(json) {
+        if (json.errors && json.errors.length) return json.errors.map(e => e.message).join(' / ');
+        return json.error || '失敗しました';
+    }
+
+    async function load() {
+        try {
+            const json = await jhtml.api.get('/api/serverConfig');
+            if (!json.success) { showToast(errorText(json), 'error'); return; }
+            const d = json.data;
+            jhtml.form.fill('#serverForm', d);
+            syncArea();
+        } catch (e) { showToast('設定を読み込めませんでした: ' + e.message, 'error'); }
+    }
+
+    jhtml.on(testBtn, 'click', async () => {
+        showResult(true, '⏳ 接続テスト中...');
+        try {
+            const json = await jhtml.api.post('/api/serverConfig?action=test', collect());
+            showResult(!!json.success, (json.success ? '✅ ' : '❌ ') + (json.success ? json.message : errorText(json)));
+        } catch (e) { showResult(false, '❌ 通信エラー: ' + e.message); }
+    });
+
+    jhtml.on(saveBtn, 'click', async () => {
+        try {
+            const json = await jhtml.api.post('/api/serverConfig?action=save', collect());
+            if (json.success) { showToast('設定を保存しました', 'success'); showResult(true, '✅ 保存しました。次の生成から有効です'); }
+            else { showToast(errorText(json), 'error'); }
+        } catch (e) { showToast('通信エラー: ' + e.message, 'error'); }
+    });
+
+    load();
+</script>
+</body>
+</html>

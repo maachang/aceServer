@@ -9,6 +9,7 @@
     const NAV_ITEMS = [
         { key: 'generate', href: '/generate.html', text: '➕ 新規作成', btnClass: 'btn-primary' },
         { key: 'models', href: '/models.html', text: '🤖 LLM設定', btnClass: 'btn-secondary' },
+        { key: 'server', href: '/server.html', text: '⚙ server設定', btnClass: 'btn-secondary' },
         { key: 'menu', href: '/menu.html', text: '一覧へ戻る', btnClass: 'btn-secondary' }
     ];
 
@@ -23,7 +24,7 @@
      * 共通ヘッダーをレンダリングする
      * @param {Object} options
      * @param {string|Element} [options.target='header'] - マウント先セレクタまたはElement
-     * @param {string} [options.currentPage] - 現在のページ ('menu' | 'generate' | 'models')
+     * @param {string} [options.currentPage] - 現在のページ ('menu' | 'generate' | 'models' | 'server')
      * @param {string} [options.subTitle] - 画面サブタイトル（例: '楽曲一覧'）
      * @param {string} [options.badgeId] - サブタイトルに割り当てるID（例: 'pageModeBadge'）
      */
@@ -38,13 +39,15 @@
         if (!currentPage) {
             if (pathname.includes('generate.html')) currentPage = 'generate';
             else if (pathname.includes('models.html')) currentPage = 'models';
+            else if (pathname.includes('server.html')) currentPage = 'server';
             else currentPage = 'menu';
         }
 
         const subTitle = options.subTitle !== undefined ? options.subTitle : (
             currentPage === 'menu' ? '楽曲一覧' :
             currentPage === 'generate' ? '新規楽曲生成' :
-            currentPage === 'models' ? '🤖 LLM アシスト・翻訳設定' : ''
+            currentPage === 'models' ? '🤖 LLM アシスト・翻訳設定' :
+            currentPage === 'server' ? '⚙ 音楽生成サーバの設定' : ''
         );
 
         const badgeId = options.badgeId || (currentPage === 'generate' ? 'pageModeBadge' : '');
