@@ -116,7 +116,7 @@
         <div id="genOverlay" class="gen-overlay" style="display:none">
             <div class="gen-overlay-card">
                 <div class="spinner spinner-sm"></div>
-                <div id="genTimer" class="gen-timer">0.0s</div>
+                <div id="genTimer" class="gen-timer">0s</div>
                 <h4>楽曲を生成中...</h4>
                 <p id="genStage">生成を開始しました</p>
                 <p class="hint">完了までしばらくお待ちください。</p>
@@ -387,9 +387,9 @@
             if (genTimerId) { clearInterval(genTimerId); genTimerId = null; }
             if (running) {
                 const t0 = Date.now();
-                genTimer.textContent = '0.0s';
+                genTimer.textContent = '0s';
                 genStage.textContent = '生成を開始しました';
-                genTimerId = setInterval(() => { genTimer.textContent = ((Date.now() - t0) / 1000).toFixed(1) + 's'; }, 100);
+                genTimerId = setInterval(() => { genTimer.textContent = Math.floor((Date.now() - t0) / 1000) + 's'; }, 1000);
                 show(genOverlay, 'flex');
             } else {
                 hide(genOverlay);
