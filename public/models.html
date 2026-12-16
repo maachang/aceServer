@@ -269,6 +269,17 @@
                 </div>
 
                 <div class="form-group">
+                    <label for="extProfile">モデルの世代（プロンプトの切り替え）</label>
+                    <select id="extProfile">
+                        <option value="qwen3.6">Qwen3.6 向け（従来のプロンプト）</option>
+                        <option value="qwen4">Qwen4 向け（考えごとを出さない指定 + Qwen4 向けプロンプト）</option>
+                    </select>
+                    <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">
+                        ※ 外部サーバーのときだけ有効です（ローカル ONNX・OpenAI には影響しません）。Qwen4 のように答えの前に「考えごと」を出すモデルでは、Qwen4 向けを選んでください。
+                    </div>
+                </div>
+
+                <div class="form-group">
                     <label for="extApiKey">API キー / トークン (通常は空欄でOK / 認証が必要なルーターのみ)</label>
                     <input type="password" id="extApiKey" placeholder="不要な場合は空欄のままで構いません" />
                 </div>
@@ -411,7 +422,7 @@
         loadingOverlay: overlay, overlayTitle, overlayFile, progressBarFill, progressPercent, progressMessage,
         statusAlert, activeProviderTitle, activeProviderDetail, deleteModal, deleteModalContainer,
         modelList: listEl, orphanCacheCard, orphanCacheList, localActivateHeader,
-        extEndpoint, extModel, extApiKey, extModelSelect, extFetchModelsBtn, extFetchNote, extTestBtn, extTestResult,
+        extEndpoint, extModel, extApiKey, extProfile, extModelSelect, extFetchModelsBtn, extFetchNote, extTestBtn, extTestResult,
         extSaveAndEnableBtn, extSaveOnlyBtn,
         oaiApiKey, oaiModelSelect, oaiCustomModel, oaiFetchModelsBtn, oaiTestBtn, oaiTestResult,
         oaiSaveAndEnableBtn, oaiSaveOnlyBtn,
@@ -420,7 +431,7 @@
         'loadingOverlay', 'overlayTitle', 'overlayFile', 'progressBarFill', 'progressPercent', 'progressMessage',
         'statusAlert', 'activeProviderTitle', 'activeProviderDetail', 'deleteModal', 'deleteModalContainer',
         'modelList', 'orphanCacheCard', 'orphanCacheList', 'localActivateHeader',
-        'extEndpoint', 'extModel', 'extApiKey', 'extModelSelect', 'extFetchModelsBtn', 'extFetchNote', 'extTestBtn', 'extTestResult',
+        'extEndpoint', 'extModel', 'extApiKey', 'extProfile', 'extModelSelect', 'extFetchModelsBtn', 'extFetchNote', 'extTestBtn', 'extTestResult',
         'extSaveAndEnableBtn', 'extSaveOnlyBtn',
         'oaiApiKey', 'oaiModelSelect', 'oaiCustomModel', 'oaiFetchModelsBtn', 'oaiTestBtn', 'oaiTestResult',
         'oaiSaveAndEnableBtn', 'oaiSaveOnlyBtn',
@@ -541,7 +552,7 @@
             currentProvider = provider || 'local';
 
             if (currentProvider === 'external') {
-                if (activeProviderTitle) activeProviderTitle.textContent = '🌐 外部LLMサーバー (OpenAI互換)';
+                if (activeProviderTitle) activeProviderTitle.textContent = '🌐 外部LLMサーバー (OpenAI互換)' + (external?.profile === 'qwen4' ? ' / Qwen4 向け' : '');
                 if (activeProviderDetail) activeProviderDetail.textContent = `${external?.endpoint || 'http://localhost:8080/v1'} (モデル: ${external?.model || 'default'})`;
                 jhtml.show(localActivateHeader);
             } else if (currentProvider === 'openai') {
@@ -559,6 +570,7 @@
                 if (extEndpoint) extEndpoint.value = external.endpoint || 'http://localhost:8080/v1';
                 if (extModel) extModel.value = external.model || 'default';
                 if (extApiKey) extApiKey.value = external.apiKey || '';
+                if (extProfile) extProfile.value = external.profile || 'qwen3.6';
             }
 
             if (openai) {
@@ -712,7 +724,7 @@
             extTestResult.innerHTML = '⏳ 外部サーバーに接続テスト中...'; jhtml.show(extTestResult);
         }
         try {
-            const json = await jhtml.api.post('/api/models?action=testConnection', { provider: 'external', endpoint, model, apiKey });
+            const json = await jhtml.api.post('/api/models?action=testConnection', { provider: 'external', endpoint, model, apiKey, profile: extProfile?.value || 'qwen3.6' });
             if (json.success) {
                 if (extTestResult) {
                     extTestResult.style.background = '#f0fdf4'; extTestResult.style.color = '#166534'; extTestResult.style.border = '1px solid #bbf7d0';
@@ -738,7 +750,7 @@
         const apiKey = extApiKey?.value.trim() || '';
         if (!endpoint) { showToast('エンドポイント URL を入力してください', 'warning'); return; }
         try {
-            const json = await jhtml.api.post('/api/models?action=saveExternal', { endpoint, model, apiKey });
+            const json = await jhtml.api.post('/api/models?action=saveExternal', { endpoint, model, apiKey, profile: extProfile?.value || 'qwen3.6' });
             if (!json.success) { showAlert(`保存失敗: ${json.error}`, true); return; }
             if (enable) {
                 await jhtml.api.post('/api/models?action=switchProvider', { provider: 'external' });
