@@ -71,7 +71,8 @@ async function runTask(task, conf, params, aceClient, songModel, audioTrim, audi
             };
             // 歌詞なし ([Instrumental]) は、audio.cpp では歌詞を渡さない (歌詞が空 = インスト)
             if (!/^\s*\[instrumental\]\s*$/i.test(params.lyrics || '') && (params.lyrics || '').trim()) req.lyrics = params.lyrics;
-            if (params.duration > 0) req.duration_sec = params.duration;
+            // 長さ: 指定があればそれ、自動(0)のときは 120 秒 (audio.cpp は LM が無く、渡さないと既定の約300秒で作られるため)
+            req.duration_sec = params.duration > 0 ? params.duration : (acfg.defaultDurationSec > 0 ? acfg.defaultDurationSec : 120);
             if (acfg.numInferenceSteps) req.num_inference_steps = acfg.numInferenceSteps;
             const r = await audiocppClient.run(acfg, req, { timeoutMs, signal: ac.signal });
             audio = r.wav;

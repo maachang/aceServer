@@ -123,7 +123,7 @@ acestep.cpp をビルドして `ace-server` を起動します（詳細は [aces
 画面の **「⚙ server設定」**（`/server.html`）で、音楽生成に使うサーバを選べます。保存すると `conf/aceServer.local.json` に書かれ、再起動なしで次の生成から有効になります（生成中は変更できません）。
 
 - **acestep.cpp**（既定）: 上記の ace-server。歌詞・BPM・調を補ってから音声を作ります。
-- **audio.cpp**（[0xShug0/audio.cpp](https://github.com/0xShug0/audio.cpp) の `audiocpp_server`）: `POST /v1/tasks/run` 1 回で音声を作ります。接続先とモデル id（audio.cpp の設定で決めた id）を入力します。歌詞・BPM・調の自動補完はなく、歌詞が空のときはインスト曲になります。音声は WAV で届くため、ffmpeg で mp3 に変換して保存します（ffmpeg が無いときは WAV のまま）。
+- **audio.cpp**（[0xShug0/audio.cpp](https://github.com/0xShug0/audio.cpp) の `audiocpp_server`）: `POST /v1/tasks/run` 1 回で音声を作ります。接続先とモデル id（audio.cpp の設定で決めた id）を入力します。歌詞・BPM・調の自動補完はなく、歌詞が空のときはインスト曲になります。長さが「自動」のときは **120秒**で作ります（audio.cpp は長さを渡さないと約300秒になるため。`conf` の `audiocpp.defaultDurationSec` で変えられます）。音声は WAV で届くため、ffmpeg で mp3 に変換して保存します（ffmpeg が無いときは WAV のまま）。
 
 ```jsonc
 "engine": "audiocpp",
