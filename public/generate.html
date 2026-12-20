@@ -11,6 +11,7 @@
     <script src="/js/toast.js"></script>
     <script src="/js/styleTags.js"></script>
     <script src="/js/stars.js"></script>
+    <script src="/js/genTime.js"></script>
 </head>
 <body>
     <header data-current-page="generate" data-sub-title="楽曲生成"></header>
@@ -488,7 +489,7 @@
                 setBanner('🕘 この音楽の履歴に追加しました。続けて生成すると、同じ音楽の履歴に追加されます。');
                 markClean();
                 loadHistory().then(() => selectSong(st.data.id, true));   // 生成した曲を上のプレイヤーに入れて、自動で再生する
-                showToast('楽曲を生成しました' + (st.trim ? `（最初と最後の無音を切りました: ${st.trim.before_sec}秒 → ${st.trim.after_sec}秒）` : ''), 'success');
+                showToast('楽曲を生成しました' + (genTimeText(st.data.generation_time_ms) ? `（${genTimeText(st.data.generation_time_ms)}）` : '') + (st.trim ? `（最初と最後の無音を切りました: ${st.trim.before_sec}秒 → ${st.trim.after_sec}秒）` : ''), 'success');
                 return true;
             }, {
                 interval: 1000,
@@ -533,6 +534,7 @@
                     <div class="h-name ${s.title ? '' : 'untitled'}" data-id="${s.id}">${s.title || s.idea || s.caption}</div>
                     <div class="h-meta">
                         <span>${fmtDate(s.created_at)}</span>
+                        ${genTimeText(s.generation_time_ms) ? raw(html`<span title="生成にかかった時間">⏱ ${genTimeText(s.generation_time_ms)}</span>`) : ''}
                         ${raw(starsView(s.stars))}
                         ${s.memo ? raw(html`<span title="${s.memo}">📝</span>`) : ''}
                         ${s.parent_id ? raw(html`<span title="#${s.parent_id} から編集">↳</span>`) : ''}
@@ -723,7 +725,7 @@
                 <button type="button" class="song-modal-close" data-action="close" title="閉じる (Esc)">✕</button>
                 <p class="song-title" style="font-size:16px;padding-right:28px">${s.title || ('楽曲 #' + s.id)}</p>
                 <div class="meta">
-                    <span>${fmtDate(s.created_at)}</span><span>生成 ${(s.generation_time_ms / 1000).toFixed(1)}秒</span>
+                    <span>${fmtDate(s.created_at)}</span>${genTimeText(s.generation_time_ms) ? raw(html`<span>生成 ${genTimeText(s.generation_time_ms)}</span>`) : ''}
                 </div>
                 <audio controls src="/api/songFile?id=${s.id}"></audio>
                 <div class="detail-section">

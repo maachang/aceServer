@@ -11,6 +11,7 @@
     <script src="/js/toast.js"></script>
     <script src="/js/styleTags.js"></script>
     <script src="/js/stars.js"></script>
+    <script src="/js/genTime.js"></script>
 </head>
 <body>
     <header data-current-page="menu" data-sub-title="楽曲一覧"></header>
@@ -119,7 +120,7 @@
             const lyrics = v.generated_lyrics || v.lyrics || '';
             const noLyrics = isInstrumentalText(v.lyrics) && isInstrumentalText(v.generated_lyrics);
             return html`
-                <div class="meta"><span>${fmtDate(v.created_at)}</span><span>生成 ${(v.generation_time_ms / 1000).toFixed(1)}秒</span></div>
+                <div class="meta"><span>${fmtDate(v.created_at)}</span>${genTimeText(v.generation_time_ms) ? raw(html`<span>生成 ${genTimeText(v.generation_time_ms)}</span>`) : ''}</div>
                 <audio controls src="/api/songFile?id=${v.id}"></audio>
                 <div class="detail-section">
                     <h4>⭐ この版の評価 <span class="hint" id="starStatus">(同じ星をもう一度押すと外れます)</span></h4>
@@ -155,6 +156,7 @@
                 return html`<div class="ver-row ${v.id === verId ? 'active' : ''}" data-action="pick-version" data-id="${v.id}">
                     <span class="ver-no">${i === 0 ? '最新' : '版 ' + (n - i)}</span>
                     <span>${fmtDate(v.created_at)}</span>
+                    ${genTimeText(v.generation_time_ms) ? raw(html`<span title="生成にかかった時間">⏱ ${genTimeText(v.generation_time_ms)}</span>`) : ''}
                     ${raw(starsView(v.stars))}
                     <span class="ver-sum">${summary}</span>
                 </div>`;
